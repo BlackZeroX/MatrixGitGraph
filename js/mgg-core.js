@@ -11,13 +11,20 @@
     COMPACT_LANE_WIDTH: 18,
     COMPACT_PAD_X: 14,
 
-    PARENT_CACHE_STORAGE_KEY: 'mgg_parents_cache_v1',
-    REPO_CONFIGS_STORAGE_KEY: 'mgg_repo_configs_v2',
+    // Llaves de almacenamiento (v2/v3 aisladas por repo + lectura retrocompatible)
+    PARENT_CACHE_PREFIX: 'mgg_parents_cache_v2::',
+    PARENT_CACHE_LRU_KEY: 'mgg_parents_cache_lru_v2',
+    LEGACY_PARENT_CACHE_KEY: 'mgg_parents_cache_v1',
+    REPO_CONFIG_PREFIX: 'mgg_repo_cfg_v3::',
+    LEGACY_REPO_CONFIGS_KEY: 'mgg_repo_configs_v2',
     LEGACY_REPO_PREFS_KEY: 'mgg_repo_prefs_v1',
     SAVED_REPOS_STORAGE_KEY: 'mgg_saved_repos_v1',
+
     MAX_CACHED_SHAS_PER_REPO: 3000,
+    MAX_CACHED_REPOS: 12,
     MAX_NAV_HISTORY: 60,
 
+    TRUNK_PRIORITY: ['main', 'master', 'develop', 'dev'],
     DEFAULT_META_ORDER: ['msg', 'sha', 'author', 'date'],
     DEFAULT_META_WIDTHS: { msg: null, sha: 78, author: 135, date: 132 },
     META_COL_LABELS: {
@@ -48,6 +55,14 @@
       'sponsors', 'features', 'pricing', 'enterprise', 'organizations', 'about',
       'security', 'codespaces', 'stars', 'watching', 'account', 'sessions'
     ])
+  };
+
+  const HTML_ESCAPE_MAP = {
+    '&': '&',
+    '<': '<',
+    '>': '>',
+    '"': '"',
+    "'": '''
   };
 
   const state = {
@@ -103,16 +118,20 @@
     orderedCommits: [],
     commitMap: new Map(),
     branchHeadMap: new Map(),
+    graphDepthWarning: '',
 
     // Selección múltiple y navegación (Inicio / Atrás / Adelante / Limpiar)
     activeSha: null,
     selectedShas: new Set(),
     lastAnchorSha: null,
-    navHistory: [],             // [{ activeSha, shas: [...] }]
+    navHistory: [],             // [{ key, activeSha, shas: [...] }]
     navIndex: -1,
 
+    // Control de concurrencia y caché
     isLoading: false,
-    parentsCache: new Map(),
+    loadSeq: 0,
+    repoLoadSeq: 0,
+    parentsCache: new Map(),    // sha -> [parentSha, ...] (puede ser [] para commit raíz)
     isFetchingBranchDates: false,
 
     // Estado del Explorador de Archivos / Diff / Historial
@@ -136,31 +155,37 @@
     overlay: null
   };
 
-  // Callbacks registrados por content.js para comunicación entre módulos
+  // Callbacks registrados por content.js y mgg-panels.js para desacoplar módulos
   const callbacks = {
     setStatus: () => {},
     updateRateDisplay: () => {},
     updateControlsUI: () => {},
     loadRepoData: () => {},
+    loadSelectedBranchesCommits: () => {},
+    switchToRepo: () => {},
     renderBranchSidebar: () => {},
+    renderRepoSwitcher: () => {},
+    renderRepoManagerList: () => {},
+    renderTokenList: () => {},
     renderGraph: () => {},
+    recomputeColumnsAndRender: () => {},
     selectAndScrollToSha: () => {},
-    showCommitDetails: () => {}
+    applySelection: () => {},
+    handleCommitRowClick: () => {},
+    showCommitDetails: () => {},
+    showSelectionDetails: () => {},
+    clearNavigationAndSelection: () => {},
+    openBranchContextMenu: () => {},
+    openTagContextMenu: () => {},
+    openCommitContextMenu: () => {}
   };
 
   // =====================================================================
-  // UTILIDADES GENERALES
+  // UTILIDADES GENERALES (PURAS Y SIN DOM)
   // =====================================================================
 
   function escapeHtml(str) {
-    const el = document.createElement('div');
-    el.textContent = String(str ?? '');
-    const amp = String.fromCharCode(38);
-    const dq = String.fromCharCode(34);
-    const sq = String.fromCharCode(39);
-    return el.innerHTML
-      .split(dq).join(amp + 'quot;')
-      .split(sq).join(amp + '#39;');
+    return String(str ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
   }
 
   function escapeRegExp(str) {
@@ -200,7 +225,9 @@
     if (!ts) return '';
     const d = new Date(ts);
     const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}`;
   }
 
   function formatShortDate(ts) {
@@ -250,6 +277,10 @@
     return true;
   }
 
+  // =====================================================================
+  // ESTADO DE TOKENS (CUOTA Y SAML AISLADO POR ORGANIZACIÓN)
+  // =====================================================================
+
   function isTokenCurrentlyExhausted(tok) {
     if (!tok) return false;
     if (tok.status !== 'exhausted' && tok.remaining !== 0) return false;
@@ -260,6 +291,51 @@
     }
     return true;
   }
+
+  function normalizeOrgKey(owner) {
+    return String(owner || state.repo?.owner || '').trim().toLowerCase();
+  }
+
+  function isTokenSamlBlockedForOwner(tok, owner) {
+    if (!tok) return false;
+    const orgKey = normalizeOrgKey(owner);
+    if (!orgKey) return false;
+    if (tok.samlOrgs && typeof tok.samlOrgs === 'object' && tok.samlOrgs[orgKey]) {
+      return true;
+    }
+    return false;
+  }
+
+  function getTokenSamlUrlForOwner(tok, owner) {
+    if (!tok) return 'https://github.com/settings/tokens';
+    const orgKey = normalizeOrgKey(owner);
+    if (orgKey && tok.samlOrgs && tok.samlOrgs[orgKey]) {
+      return tok.samlOrgs[orgKey];
+    }
+    return tok.ssoUrl || 'https://github.com/settings/tokens';
+  }
+
+  function markTokenSamlForOwner(tok, owner, ssoUrl) {
+    if (!tok) return;
+    const orgKey = normalizeOrgKey(owner);
+    if (!tok.samlOrgs || typeof tok.samlOrgs !== 'object') tok.samlOrgs = {};
+    if (orgKey) {
+      tok.samlOrgs[orgKey] = ssoUrl || 'https://github.com/settings/tokens';
+    }
+    tok.ssoUrl = ssoUrl || tok.ssoUrl || 'https://github.com/settings/tokens';
+  }
+
+  function clearTokenSamlForOwner(tok, owner) {
+    if (!tok) return;
+    const orgKey = normalizeOrgKey(owner);
+    if (orgKey && tok.samlOrgs && tok.samlOrgs[orgKey]) {
+      delete tok.samlOrgs[orgKey];
+    }
+  }
+
+  // =====================================================================
+  // PARSEO DE REPOS, METADATOS, COLORES, TAGS Y NAVEGACIÓN
+  // =====================================================================
 
   function sanitizeMetaOrder(arr) {
     if (!Array.isArray(arr)) return [...CONSTANTS.DEFAULT_META_ORDER];
@@ -283,7 +359,7 @@
     const str = String(raw || '').trim();
     if (!str) return null;
 
-    let clean = str
+    const clean = str
       .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
       .replace(/^github\.com\//i, '')
       .replace(/\.git$/i, '')
@@ -315,7 +391,11 @@
 
   function getBranchWidth(branchName) {
     const w = Number(state.columnWidths[branchName]);
-    if (!Number.isNaN(w) && w >= CONSTANTS.MIN_BRANCH_COL_WIDTH && w <= CONSTANTS.MAX_BRANCH_COL_WIDTH) {
+    if (
+      !Number.isNaN(w) &&
+      w >= CONSTANTS.MIN_BRANCH_COL_WIDTH &&
+      w <= CONSTANTS.MAX_BRANCH_COL_WIDTH
+    ) {
       return w;
     }
     return CONSTANTS.DEFAULT_BRANCH_COL_WIDTH;
@@ -412,8 +492,8 @@
   }
 
   function saveSavedRepos() {
-    chrome.storage.local.set({
-      [CONSTANTS.SAVED_REPOS_STORAGE_KEY]: state.savedRepos
+    chrome.storage.local.set({ [CONSTANTS.SAVED_REPOS_STORAGE_KEY]: state.savedRepos }, () => {
+      void chrome.runtime?.lastError;
     });
   }
 
@@ -515,7 +595,6 @@
       if (sortMode === 'alpha_desc') {
         return b.fullName.localeCompare(a.fullName, undefined, { sensitivity: 'base' });
       }
-      // recent_desc
       const diff = (b.lastVisitedAt || b.addedAt || 0) - (a.lastVisitedAt || a.addedAt || 0);
       if (diff !== 0) return diff;
       return a.fullName.localeCompare(b.fullName, undefined, { sensitivity: 'base' });
@@ -525,7 +604,7 @@
   }
 
   // =====================================================================
-  // ORDEN Y ÁRBOL DE RAMAS
+  // ORDEN Y ÁRBOL DE RAMAS (LECTURA PURA SIN MUTAR customColumnOrder)
   // =====================================================================
 
   function compareBranchesBySort(a, b) {
@@ -551,7 +630,7 @@
   }
 
   function getOrderedSelectedBranches() {
-    const priority = ['main', 'master', 'develop', 'dev'];
+    const priority = CONSTANTS.TRUNK_PRIORITY;
     const branchByName = new Map(state.branches.map((b) => [b.name, b]));
     const selectedArr = Array.from(state.selectedBranches);
 
@@ -579,16 +658,7 @@
       return compareBranchesBySort(ba, bb);
     });
 
-    const finalOrder = [...existingOrdered, ...newlyAdded];
-
-    if (newlyAdded.length > 0) {
-      const knownSet = new Set(state.customColumnOrder);
-      newlyAdded.forEach((n) => {
-        if (!knownSet.has(n)) state.customColumnOrder.push(n);
-      });
-    }
-
-    return finalOrder;
+    return [...existingOrdered, ...newlyAdded];
   }
 
   function buildBranchTree(branches) {
@@ -667,7 +737,7 @@
   }
 
   // =====================================================================
-  // PERSISTENCIA: TOKENS GLOBALES + CONFIGURACIÓN POR REPOSITORIO + CACHÉ
+  // PERSISTENCIA: TOKENS, CONFIG POR REPO (CON DEBOUNCE) Y CACHÉ LRU
   // =====================================================================
 
   function loadGlobalTokens() {
@@ -675,9 +745,9 @@
       chrome.storage.local.get(
         ['mgg_github_tokens', 'mgg_active_token_idx', 'mgg_auto_rotate', 'mgg_github_token'],
         (res) => {
-          let list = Array.isArray(res.mgg_github_tokens) ? res.mgg_github_tokens : [];
+          let list = Array.isArray(res?.mgg_github_tokens) ? res.mgg_github_tokens : [];
 
-          if (list.length === 0 && res.mgg_github_token) {
+          if (list.length === 0 && res?.mgg_github_token) {
             const clean = sanitizeToken(res.mgg_github_token);
             if (clean) {
               list = [
@@ -689,20 +759,26 @@
                   limit: null,
                   resetAt: null,
                   status: 'unknown',
-                  ssoUrl: null
+                  ssoUrl: null,
+                  samlOrgs: {}
                 }
               ];
             }
           }
 
-          state.tokens = list;
+          state.tokens = list.map((tok) => ({
+            ...tok,
+            status: tok.status === 'saml' ? 'unknown' : tok.status || 'unknown',
+            samlOrgs: tok.samlOrgs && typeof tok.samlOrgs === 'object' ? { ...tok.samlOrgs } : {}
+          }));
+
           state.activeTokenIndex =
-            typeof res.mgg_active_token_idx === 'number' &&
+            typeof res?.mgg_active_token_idx === 'number' &&
             res.mgg_active_token_idx >= 0 &&
-            res.mgg_active_token_idx < list.length
+            res.mgg_active_token_idx < state.tokens.length
               ? res.mgg_active_token_idx
               : 0;
-          state.autoRotate = res.mgg_auto_rotate !== false;
+          state.autoRotate = res?.mgg_auto_rotate !== false;
           saveGlobalTokens();
           resolve();
         }
@@ -711,11 +787,16 @@
   }
 
   function saveGlobalTokens() {
-    chrome.storage.local.set({
-      mgg_github_tokens: state.tokens,
-      mgg_active_token_idx: state.activeTokenIndex,
-      mgg_auto_rotate: state.autoRotate
-    });
+    chrome.storage.local.set(
+      {
+        mgg_github_tokens: state.tokens,
+        mgg_active_token_idx: state.activeTokenIndex,
+        mgg_auto_rotate: state.autoRotate
+      },
+      () => {
+        void chrome.runtime?.lastError;
+      }
+    );
   }
 
   function resetStateToRepoDefaults() {
@@ -746,7 +827,90 @@
     state.collapsedFolders = new Set();
     state.tagsCollapsed = false;
     state.branchFilter = '';
+    state.graphDepthWarning = '';
     resetNavigationAndSelection();
+  }
+
+  function applyLoadedRepoConfig(cfg) {
+    state.hasSavedRepoConfig = true;
+    if (['auto', 'web', 'api'].includes(cfg.connectionMode)) {
+      state.connectionMode = cfg.connectionMode;
+    }
+    if (['columns', 'sourcetree'].includes(cfg.graphLayout)) {
+      state.graphLayout = cfg.graphLayout;
+    }
+    if (['all', 'integrations', 'none'].includes(cfg.arrowMode)) {
+      state.arrowMode = cfg.arrowMode;
+    }
+    if (['alpha_asc', 'alpha_desc', 'date_desc', 'date_asc'].includes(cfg.branchSort)) {
+      state.branchSort = cfg.branchSort;
+    }
+    if (typeof cfg.shortHeaders === 'boolean') state.shortHeaders = cfg.shortHeaders;
+    if (typeof cfg.showTags === 'boolean') state.showTags = cfg.showTags;
+    if (typeof cfg.commitsPerBranch === 'number' && cfg.commitsPerBranch >= 25) {
+      state.commitsPerBranch = cfg.commitsPerBranch;
+    }
+    if (typeof cfg.sidebarWidth === 'number' && cfg.sidebarWidth >= 180) {
+      state.sidebarWidth = Math.min(820, cfg.sidebarWidth);
+    }
+    if (typeof cfg.tagsHeight === 'number' && cfg.tagsHeight >= 36) {
+      state.tagsHeight = Math.min(600, cfg.tagsHeight);
+    }
+    if (typeof cfg.tokenDrawerHeight === 'number' && cfg.tokenDrawerHeight >= 110) {
+      state.tokenDrawerHeight = Math.min(550, cfg.tokenDrawerHeight);
+    }
+    if (typeof cfg.repoDrawerHeight === 'number' && cfg.repoDrawerHeight >= 140) {
+      state.repoDrawerHeight = Math.min(600, cfg.repoDrawerHeight);
+    }
+    if (typeof cfg.detailHeight === 'number' && cfg.detailHeight >= 150) {
+      state.detailHeight = Math.min(720, cfg.detailHeight);
+    }
+    if (
+      typeof cfg.detailLeftWidth === 'number' &&
+      cfg.detailLeftWidth >= 15 &&
+      cfg.detailLeftWidth <= 75
+    ) {
+      state.detailLeftWidth = cfg.detailLeftWidth;
+    }
+    if (typeof cfg.detailMsgHeight === 'number' && cfg.detailMsgHeight >= 34) {
+      state.detailMsgHeight = Math.min(400, cfg.detailMsgHeight);
+    }
+    if (typeof cfg.explorerSidebarWidth === 'number' && cfg.explorerSidebarWidth >= 180) {
+      state.explorerSidebarWidth = Math.min(820, cfg.explorerSidebarWidth);
+    }
+    if (['split', 'unified'].includes(cfg.diffViewMode)) {
+      state.diffViewMode = cfg.diffViewMode;
+    }
+    if (typeof cfg.sourceTreeGraphWidth === 'number' && cfg.sourceTreeGraphWidth >= 80) {
+      state.sourceTreeGraphWidth = Math.min(600, cfg.sourceTreeGraphWidth);
+    }
+    if (Array.isArray(cfg.customColumnOrder)) {
+      state.customColumnOrder = [...cfg.customColumnOrder];
+    }
+    if (cfg.columnWidths && typeof cfg.columnWidths === 'object') {
+      state.columnWidths = { ...cfg.columnWidths };
+    }
+    state.metaColumnOrder = sanitizeMetaOrder(cfg.metaColumnOrder);
+    if (cfg.metaWidths && typeof cfg.metaWidths === 'object') {
+      state.metaWidths = {
+        msg:
+          typeof cfg.metaWidths.msg === 'number' && cfg.metaWidths.msg >= 140
+            ? cfg.metaWidths.msg
+            : null,
+        sha: Number(cfg.metaWidths.sha) || CONSTANTS.DEFAULT_META_WIDTHS.sha,
+        author: Number(cfg.metaWidths.author) || CONSTANTS.DEFAULT_META_WIDTHS.author,
+        date: Number(cfg.metaWidths.date) || CONSTANTS.DEFAULT_META_WIDTHS.date
+      };
+    }
+    if (Array.isArray(cfg.selectedBranches)) {
+      state.selectedBranches = new Set(cfg.selectedBranches);
+    }
+    if (Array.isArray(cfg.collapsedFolders)) {
+      state.collapsedFolders = new Set(cfg.collapsedFolders);
+    }
+    if (typeof cfg.tagsCollapsed === 'boolean') {
+      state.tagsCollapsed = cfg.tagsCollapsed;
+    }
   }
 
   function loadRepoConfig(repoFullName) {
@@ -757,96 +921,31 @@
         return;
       }
 
+      const v3Key = `${CONSTANTS.REPO_CONFIG_PREFIX}${repoFullName}`;
       chrome.storage.local.get(
-        [CONSTANTS.REPO_CONFIGS_STORAGE_KEY, CONSTANTS.LEGACY_REPO_PREFS_KEY],
+        [v3Key, CONSTANTS.LEGACY_REPO_CONFIGS_KEY, CONSTANTS.LEGACY_REPO_PREFS_KEY],
         (res) => {
-          const allV2 = res?.[CONSTANTS.REPO_CONFIGS_STORAGE_KEY] || {};
-          const cfg = allV2[repoFullName];
+          const cfgV3 = res?.[v3Key];
+          if (cfgV3 && typeof cfgV3 === 'object') {
+            applyLoadedRepoConfig(cfgV3);
+            resolve();
+            return;
+          }
 
-          if (cfg && typeof cfg === 'object') {
-            state.hasSavedRepoConfig = true;
-            if (['auto', 'web', 'api'].includes(cfg.connectionMode)) {
-              state.connectionMode = cfg.connectionMode;
+          const legacyV2 = res?.[CONSTANTS.LEGACY_REPO_CONFIGS_KEY]?.[repoFullName];
+          if (legacyV2 && typeof legacyV2 === 'object') {
+            applyLoadedRepoConfig(legacyV2);
+            resolve();
+            return;
+          }
+
+          const legacyV1 = res?.[CONSTANTS.LEGACY_REPO_PREFS_KEY]?.[repoFullName];
+          if (legacyV1 && typeof legacyV1 === 'object') {
+            if (Array.isArray(legacyV1.columnOrder)) {
+              state.customColumnOrder = [...legacyV1.columnOrder];
             }
-            if (['columns', 'sourcetree'].includes(cfg.graphLayout)) {
-              state.graphLayout = cfg.graphLayout;
-            }
-            if (['all', 'integrations', 'none'].includes(cfg.arrowMode)) {
-              state.arrowMode = cfg.arrowMode;
-            }
-            if (['alpha_asc', 'alpha_desc', 'date_desc', 'date_asc'].includes(cfg.branchSort)) {
-              state.branchSort = cfg.branchSort;
-            }
-            if (typeof cfg.shortHeaders === 'boolean') state.shortHeaders = cfg.shortHeaders;
-            if (typeof cfg.showTags === 'boolean') state.showTags = cfg.showTags;
-            if (typeof cfg.commitsPerBranch === 'number' && cfg.commitsPerBranch >= 25) {
-              state.commitsPerBranch = cfg.commitsPerBranch;
-            }
-            if (typeof cfg.sidebarWidth === 'number' && cfg.sidebarWidth >= 180) {
-              state.sidebarWidth = Math.min(820, cfg.sidebarWidth);
-            }
-            if (typeof cfg.tagsHeight === 'number' && cfg.tagsHeight >= 36) {
-              state.tagsHeight = Math.min(600, cfg.tagsHeight);
-            }
-            if (typeof cfg.tokenDrawerHeight === 'number' && cfg.tokenDrawerHeight >= 110) {
-              state.tokenDrawerHeight = Math.min(550, cfg.tokenDrawerHeight);
-            }
-            if (typeof cfg.repoDrawerHeight === 'number' && cfg.repoDrawerHeight >= 140) {
-              state.repoDrawerHeight = Math.min(600, cfg.repoDrawerHeight);
-            }
-            if (typeof cfg.detailHeight === 'number' && cfg.detailHeight >= 150) {
-              state.detailHeight = Math.min(720, cfg.detailHeight);
-            }
-            if (typeof cfg.detailLeftWidth === 'number' && cfg.detailLeftWidth >= 15 && cfg.detailLeftWidth <= 75) {
-              state.detailLeftWidth = cfg.detailLeftWidth;
-            }
-            if (typeof cfg.detailMsgHeight === 'number' && cfg.detailMsgHeight >= 34) {
-              state.detailMsgHeight = Math.min(400, cfg.detailMsgHeight);
-            }
-            if (typeof cfg.explorerSidebarWidth === 'number' && cfg.explorerSidebarWidth >= 180) {
-              state.explorerSidebarWidth = Math.min(820, cfg.explorerSidebarWidth);
-            }
-            if (['split', 'unified'].includes(cfg.diffViewMode)) {
-              state.diffViewMode = cfg.diffViewMode;
-            }
-            if (typeof cfg.sourceTreeGraphWidth === 'number' && cfg.sourceTreeGraphWidth >= 80) {
-              state.sourceTreeGraphWidth = Math.min(600, cfg.sourceTreeGraphWidth);
-            }
-            if (Array.isArray(cfg.customColumnOrder)) {
-              state.customColumnOrder = [...cfg.customColumnOrder];
-            }
-            if (cfg.columnWidths && typeof cfg.columnWidths === 'object') {
-              state.columnWidths = { ...cfg.columnWidths };
-            }
-            state.metaColumnOrder = sanitizeMetaOrder(cfg.metaColumnOrder);
-            if (cfg.metaWidths && typeof cfg.metaWidths === 'object') {
-              state.metaWidths = {
-                msg:
-                  typeof cfg.metaWidths.msg === 'number' && cfg.metaWidths.msg >= 140
-                    ? cfg.metaWidths.msg
-                    : null,
-                sha: Number(cfg.metaWidths.sha) || CONSTANTS.DEFAULT_META_WIDTHS.sha,
-                author: Number(cfg.metaWidths.author) || CONSTANTS.DEFAULT_META_WIDTHS.author,
-                date: Number(cfg.metaWidths.date) || CONSTANTS.DEFAULT_META_WIDTHS.date
-              };
-            }
-            if (Array.isArray(cfg.selectedBranches)) {
-              state.selectedBranches = new Set(cfg.selectedBranches);
-            }
-            if (Array.isArray(cfg.collapsedFolders)) {
-              state.collapsedFolders = new Set(cfg.collapsedFolders);
-            }
-            if (typeof cfg.tagsCollapsed === 'boolean') {
-              state.tagsCollapsed = cfg.tagsCollapsed;
-            }
-          } else {
-            const legacyAll = res?.[CONSTANTS.LEGACY_REPO_PREFS_KEY] || {};
-            const legacy = legacyAll[repoFullName];
-            if (legacy && typeof legacy === 'object') {
-              if (Array.isArray(legacy.columnOrder)) state.customColumnOrder = [...legacy.columnOrder];
-              if (legacy.columnWidths && typeof legacy.columnWidths === 'object') {
-                state.columnWidths = { ...legacy.columnWidths };
-              }
+            if (legacyV1.columnWidths && typeof legacyV1.columnWidths === 'object') {
+              state.columnWidths = { ...legacyV1.columnWidths };
             }
           }
 
@@ -856,12 +955,10 @@
     });
   }
 
-  function saveCurrentRepoConfig() {
-    if (!state.repo?.fullName) return;
-    const repoKey = state.repo.fullName;
-    state.hasSavedRepoConfig = true;
+  let saveConfigTimer = null;
 
-    const payload = {
+  function buildCurrentRepoConfigPayload() {
+    return {
       connectionMode: state.connectionMode,
       graphLayout: state.graphLayout,
       arrowMode: state.arrowMode,
@@ -888,19 +985,45 @@
       tagsCollapsed: state.tagsCollapsed,
       updatedAt: Date.now()
     };
+  }
 
-    chrome.storage.local.get([CONSTANTS.REPO_CONFIGS_STORAGE_KEY], (res) => {
-      const all = res?.[CONSTANTS.REPO_CONFIGS_STORAGE_KEY] || {};
-      all[repoKey] = payload;
-      chrome.storage.local.set({ [CONSTANTS.REPO_CONFIGS_STORAGE_KEY]: all });
-    });
+  function saveCurrentRepoConfig(immediate = false) {
+    if (!state.repo?.fullName) return;
+    const repoKey = state.repo.fullName;
+    const storageKey = `${CONSTANTS.REPO_CONFIG_PREFIX}${repoKey}`;
+    state.hasSavedRepoConfig = true;
+
+    const flush = () => {
+      saveConfigTimer = null;
+      const payload = buildCurrentRepoConfigPayload();
+      chrome.storage.local.set({ [storageKey]: payload }, () => {
+        void chrome.runtime?.lastError;
+      });
+    };
+
+    if (saveConfigTimer) {
+      clearTimeout(saveConfigTimer);
+      saveConfigTimer = null;
+    }
+
+    if (immediate) {
+      flush();
+    } else {
+      saveConfigTimer = setTimeout(flush, 150);
+    }
   }
 
   function loadRepoParentsCache(repoFullName) {
     return new Promise((resolve) => {
-      chrome.storage.local.get([CONSTANTS.PARENT_CACHE_STORAGE_KEY], (res) => {
-        const all = res?.[CONSTANTS.PARENT_CACHE_STORAGE_KEY] || {};
-        const repoObj = all[repoFullName] || {};
+      if (!repoFullName) {
+        state.parentsCache = new Map();
+        resolve(state.parentsCache);
+        return;
+      }
+
+      const v2Key = `${CONSTANTS.PARENT_CACHE_PREFIX}${repoFullName}`;
+      chrome.storage.local.get([v2Key, CONSTANTS.LEGACY_PARENT_CACHE_KEY], (res) => {
+        const repoObj = res?.[v2Key] || res?.[CONSTANTS.LEGACY_PARENT_CACHE_KEY]?.[repoFullName] || {};
         const map = new Map();
         for (const [sha, parents] of Object.entries(repoObj)) {
           if (Array.isArray(parents)) map.set(sha, parents);
@@ -913,17 +1036,55 @@
 
   function saveRepoParentsCache(repoFullName) {
     if (!repoFullName) return;
-    chrome.storage.local.get([CONSTANTS.PARENT_CACHE_STORAGE_KEY], (res) => {
-      const all = res?.[CONSTANTS.PARENT_CACHE_STORAGE_KEY] || {};
-      const entries = Array.from(state.parentsCache.entries());
-      const trimmed =
-        entries.length > CONSTANTS.MAX_CACHED_SHAS_PER_REPO
-          ? entries.slice(entries.length - CONSTANTS.MAX_CACHED_SHAS_PER_REPO)
-          : entries;
-      const repoObj = {};
-      for (const [sha, parents] of trimmed) repoObj[sha] = parents;
-      all[repoFullName] = repoObj;
-      chrome.storage.local.set({ [CONSTANTS.PARENT_CACHE_STORAGE_KEY]: all });
+
+    const entries = Array.from(state.parentsCache.entries());
+    const trimmed =
+      entries.length > CONSTANTS.MAX_CACHED_SHAS_PER_REPO
+        ? entries.slice(entries.length - CONSTANTS.MAX_CACHED_SHAS_PER_REPO)
+        : entries;
+
+    const repoObj = {};
+    for (const [sha, parents] of trimmed) repoObj[sha] = parents;
+
+    const v2Key = `${CONSTANTS.PARENT_CACHE_PREFIX}${repoFullName}`;
+
+    chrome.storage.local.get([CONSTANTS.PARENT_CACHE_LRU_KEY], (res) => {
+      const prevLru = Array.isArray(res?.[CONSTANTS.PARENT_CACHE_LRU_KEY])
+        ? res[CONSTANTS.PARENT_CACHE_LRU_KEY]
+        : [];
+      const nextLru = [repoFullName, ...prevLru.filter((name) => name !== repoFullName)];
+      const evicted = nextLru.splice(CONSTANTS.MAX_CACHED_REPOS);
+
+      if (evicted.length > 0) {
+        const keysToRemove = evicted.map((name) => `${CONSTANTS.PARENT_CACHE_PREFIX}${name}`);
+        chrome.storage.local.remove(keysToRemove, () => {
+          void chrome.runtime?.lastError;
+        });
+      }
+
+      chrome.storage.local.set(
+        {
+          [v2Key]: repoObj,
+          [CONSTANTS.PARENT_CACHE_LRU_KEY]: nextLru
+        },
+        () => {
+          if (chrome.runtime?.lastError && nextLru.length > 1) {
+            // Si la cuota de storage se llenó, libera el caché más antiguo y reintenta una vez
+            const oldest = nextLru.pop();
+            chrome.storage.local.remove(`${CONSTANTS.PARENT_CACHE_PREFIX}${oldest}`, () => {
+              chrome.storage.local.set(
+                {
+                  [v2Key]: repoObj,
+                  [CONSTANTS.PARENT_CACHE_LRU_KEY]: nextLru
+                },
+                () => {
+                  void chrome.runtime?.lastError;
+                }
+              );
+            });
+          }
+        }
+      );
     });
   }
 
@@ -945,6 +1106,10 @@
     buildCommitsPageUrl,
     isSubsetSet,
     isTokenCurrentlyExhausted,
+    isTokenSamlBlockedForOwner,
+    getTokenSamlUrlForOwner,
+    markTokenSamlForOwner,
+    clearTokenSamlForOwner,
     sanitizeMetaOrder,
     parseGitHubRepo,
     parseRepoInput,
