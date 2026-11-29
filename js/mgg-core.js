@@ -57,14 +57,6 @@
     ])
   };
 
-  const HTML_ESCAPE_MAP = {
-    '&': '&',
-    '<': '<',
-    '>': '>',
-    '"': '"',
-    "'": '''
-  };
-
   const state = {
     repo: null,
 
@@ -185,7 +177,14 @@
   // =====================================================================
 
   function escapeHtml(str) {
-    return String(str ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
+    const el = document.createElement('div');
+    el.textContent = String(str ?? '');
+    const amp = String.fromCharCode(38);
+    const dq = String.fromCharCode(34);
+    const sq = String.fromCharCode(39);
+    return el.innerHTML
+      .split(dq).join(amp + 'quot;')
+      .split(sq).join(amp + '#39;');
   }
 
   function escapeRegExp(str) {
