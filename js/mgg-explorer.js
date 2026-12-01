@@ -136,6 +136,27 @@
       MGG.dialogs.openPrRevertDialog(state.explorer.commit, prNum);
     });
 
+    // Trampa de foco Tab dentro del explorador a pantalla completa
+    explorerEl.addEventListener('keydown', (e) => {
+      if (!isOpen() || MGG.dialogs.isDialogOpen() || MGG.dialogs.isContextMenuOpen()) return;
+      if (e.key !== 'Tab') return;
+      const focusables = Array.from(
+        explorerEl.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !explorerEl.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !explorerEl.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+
     const sidebar = explorerEl.querySelector('#mgg-exp-sidebar');
     const handle = explorerEl.querySelector('#mgg-exp-resizer');
     MGG.dialogs.bindResizer({
@@ -332,7 +353,7 @@
         const status = file.status || 'M';
 
         return `
-          <div class="mgg-exp-file-item ${
+          <div tabindex="0" class="mgg-exp-file-item ${
             isActive ? 'mgg-file-active' : ''
           }" data-mgg-ctx="1" data-file-idx="${idx}" title="${MGG.escapeHtml(file.filename)}">
             <span class="mgg-file-status mgg-st-${MGG.escapeHtml(status)}">${MGG.escapeHtml(
@@ -358,6 +379,25 @@
         state.explorer.selectedFileIdx = idx;
         renderFileList();
         renderActiveFileViewer();
+        explorerEl.querySelector(`.mgg-exp-file-item[data-file-idx="${idx}"]`)?.focus({
+          preventScroll: true
+        });
+      });
+
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          stepFile(1);
+          explorerEl
+            .querySelector(`.mgg-exp-file-item[data-file-idx="${state.explorer.selectedFileIdx}"]`)
+            ?.focus({ preventScroll: true });
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          stepFile(-1);
+          explorerEl
+            .querySelector(`.mgg-exp-file-item[data-file-idx="${state.explorer.selectedFileIdx}"]`)
+            ?.focus({ preventScroll: true });
+        }
       });
 
       row.addEventListener('contextmenu', (e) => {

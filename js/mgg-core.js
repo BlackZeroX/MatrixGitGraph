@@ -19,6 +19,7 @@
     LEGACY_REPO_CONFIGS_KEY: 'mgg_repo_configs_v2',
     LEGACY_REPO_PREFS_KEY: 'mgg_repo_prefs_v1',
     SAVED_REPOS_STORAGE_KEY: 'mgg_saved_repos_v1',
+    REPO_UI_PREFS_STORAGE_KEY: 'mgg_repo_ui_prefs_v1',
 
     MAX_CACHED_SHAS_PER_REPO: 3000,
     MAX_CACHED_REPOS: 12,
@@ -71,6 +72,8 @@
     repoSearch: '',
     repoGroupFilter: 'all',     // 'all' | 'favorites' | 'ungrouped' | '<grupo>'
     repoSort: 'recent_desc',    // 'recent_desc' | 'alpha_asc' | 'alpha_desc' | 'fav_first'
+    repoViewMode: 'tree_name',  // 'tree_name' | 'tree_group' | 'tree_group_name' | 'list'
+    collapsedRepoFolders: new Set(), // claves `${mode}::${path}`
 
     // Configuración persistida por repositorio
     hasSavedRepoConfig: false,
@@ -111,6 +114,9 @@
     commitMap: new Map(),
     branchHeadMap: new Map(),
     graphDepthWarning: '',
+    revertTargetBySha: new Map(), // revertSha -> { targetSha, rawSha, prNum, targetSubject }
+    revertedByMap: new Map(),     // originalSha -> [revertSha, ...]
+    recentRevertedShas: new Map(),// sha -> { prNum, url, at } (reverts ejecutados en esta sesión)
 
     // Selección múltiple y navegación (Inicio / Atrás / Adelante / Limpiar)
     activeSha: null,
@@ -384,6 +390,138 @@
     return null;
   }
 
+  function extractRevertInfo(commit) {
+    if (!commit) return null;
+    const message = String(commit.message || '');
+    const subject = String(commit.subject || message.split('\n')[0] || '').trim();
+
+    let rawSha = null;
+    let prNum = null;
+    let targetSubject = null;
+
+    // 1. Formato nativo de git revert: "This reverts commit <sha>." / "This reverts merge commit <sha>."
+    const shaMatch = message.match(/This reverts (?:merge )?commit\s+([0-9a-f]{7,40})\b/i);
+    if (shaMatch) rawSha = shaMatch[1].toLowerCase();
+
+    // 2. Formato nativo de GitHub PR Revert: "Reverts owner/repo#123" o rama "revert-123-..."
+    const ghRevertPr =
+      message.match(/\bReverts\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#(\d+)\b/i) ||
+      subject.match(/\brevert-(\d+)-/i);
+    if (ghRevertPr) prNum = Number(ghRevertPr[1]);
+
+    // 3. Título estilo: Revert "mensaje original" (con o sin (#PR) al final)
+    const subjMatch = subject.match(/^Revert\s+["“](.+)["”](?:\s*\(#\d+\))?$/i);
+    if (subjMatch) {
+      targetSubject = subjMatch[1].trim();
+      if (!prNum) {
+        const innerPr = extractPrNumberFromMessage(targetSubject);
+        if (innerPr) prNum = innerPr;
+      }
+    }
+
+    if (!rawSha && !prNum && !targetSubject) return null;
+    return { rawSha, prNum, targetSubject };
+  }
+
+  function rebuildRevertRelations() {
+    state.revertTargetBySha = new Map();
+    state.revertedByMap = new Map();
+
+    const commits = state.orderedCommits || [];
+    if (commits.length === 0) return;
+
+    const byLowerSha = new Map();
+    const byPrNum = new Map();
+    const bySubject = new Map();
+
+    for (const c of commits) {
+      byLowerSha.set(c.sha.toLowerCase(), c);
+      const subj = String(c.subject || '').trim();
+      const cPr = extractPrNumberFromMessage(c.message);
+      if (cPr && !/^Revert\b/i.test(subj) && !/\brevert-\d+-/i.test(subj)) {
+        if (!byPrNum.has(cPr)) byPrNum.set(cPr, c);
+      }
+      const normSubj = subj.toLowerCase();
+      if (normSubj) {
+        if (!bySubject.has(normSubj)) bySubject.set(normSubj, []);
+        bySubject.get(normSubj).push(c);
+      }
+    }
+
+    for (const commit of commits) {
+      const info = extractRevertInfo(commit);
+      if (!info) continue;
+
+      let target = null;
+
+      // Prioridad 1: SHA exacto o prefijo >= 7 chars
+      if (info.rawSha) {
+        target = byLowerSha.get(info.rawSha) || null;
+        if (!target) {
+          for (const [k, c] of byLowerSha.entries()) {
+            if (k.startsWith(info.rawSha) && c.sha !== commit.sha) {
+              target = c;
+              break;
+            }
+          }
+        }
+      }
+
+      // Prioridad 2: Número de PR revertido
+      if (!target && info.prNum) {
+        const candidate = byPrNum.get(info.prNum);
+        if (candidate && candidate.sha !== commit.sha) target = candidate;
+      }
+
+      // Prioridad 3: Coincidencia exacta o parcial con el subject original
+      if (!target && info.targetSubject) {
+        const normTarget = info.targetSubject.toLowerCase();
+        const exactList = bySubject.get(normTarget) || [];
+        target = exactList.find((c) => c.sha !== commit.sha) || null;
+        if (!target) {
+          const strippedTarget = normTarget.replace(/\s*\(#\d+\)\s*$/, '').trim();
+          if (strippedTarget.length >= 6) {
+            target =
+              commits.find((c) => {
+                if (c.sha === commit.sha) return false;
+                const s = String(c.subject || '').trim().toLowerCase();
+                return s === strippedTarget || s.replace(/\s*\(#\d+\)\s*$/, '').trim() === strippedTarget;
+              }) || null;
+          }
+        }
+      }
+
+      state.revertTargetBySha.set(commit.sha, {
+        targetSha: target ? target.sha : null,
+        rawSha: info.rawSha,
+        prNum: info.prNum,
+        targetSubject: info.targetSubject || target?.subject || null
+      });
+
+      if (target) {
+        if (!state.revertedByMap.has(target.sha)) {
+          state.revertedByMap.set(target.sha, []);
+        }
+        const list = state.revertedByMap.get(target.sha);
+        if (!list.includes(commit.sha)) list.push(commit.sha);
+      }
+    }
+  }
+
+  function markRecentRevertedSha(sha, prNum = null, url = '') {
+    if (!sha) return;
+    state.recentRevertedShas.set(sha, { prNum, url, at: Date.now() });
+  }
+
+  function getRevertRelationForSha(sha) {
+    if (!sha) return { reverts: null, revertedBy: [], recentRevert: null };
+    return {
+      reverts: state.revertTargetBySha.get(sha) || null,
+      revertedBy: state.revertedByMap.get(sha) || [],
+      recentRevert: state.recentRevertedShas.get(sha) || null
+    };
+  }
+
   function getBranchColor(index) {
     return CONSTANTS.MATRIX_PALETTE[Math.abs(index) % CONSTANTS.MATRIX_PALETTE.length];
   }
@@ -468,25 +606,39 @@
 
   function loadSavedRepos() {
     return new Promise((resolve) => {
-      chrome.storage.local.get([CONSTANTS.SAVED_REPOS_STORAGE_KEY], (res) => {
-        const raw = res?.[CONSTANTS.SAVED_REPOS_STORAGE_KEY];
-        if (Array.isArray(raw)) {
-          state.savedRepos = raw
-            .filter((r) => r && r.fullName && r.owner && r.repo)
-            .map((r) => ({
-              fullName: r.fullName,
-              owner: r.owner,
-              repo: r.repo,
-              group: String(r.group || '').trim(),
-              favorite: Boolean(r.favorite),
-              lastVisitedAt: Number(r.lastVisitedAt) || 0,
-              addedAt: Number(r.addedAt) || Date.now()
-            }));
-        } else {
-          state.savedRepos = [];
+      chrome.storage.local.get(
+        [CONSTANTS.SAVED_REPOS_STORAGE_KEY, CONSTANTS.REPO_UI_PREFS_STORAGE_KEY],
+        (res) => {
+          const raw = res?.[CONSTANTS.SAVED_REPOS_STORAGE_KEY];
+          if (Array.isArray(raw)) {
+            state.savedRepos = raw
+              .filter((r) => r && r.fullName && r.owner && r.repo)
+              .map((r) => ({
+                fullName: r.fullName,
+                owner: r.owner,
+                repo: r.repo,
+                group: String(r.group || '').trim(),
+                favorite: Boolean(r.favorite),
+                lastVisitedAt: Number(r.lastVisitedAt) || 0,
+                addedAt: Number(r.addedAt) || Date.now()
+              }));
+          } else {
+            state.savedRepos = [];
+          }
+
+          const prefs = res?.[CONSTANTS.REPO_UI_PREFS_STORAGE_KEY];
+          if (prefs && typeof prefs === 'object') {
+            if (['tree_name', 'tree_group', 'tree_group_name', 'list'].includes(prefs.repoViewMode)) {
+              state.repoViewMode = prefs.repoViewMode;
+            }
+            if (Array.isArray(prefs.collapsedRepoFolders)) {
+              state.collapsedRepoFolders = new Set(prefs.collapsedRepoFolders);
+            }
+          }
+
+          resolve(state.savedRepos);
         }
-        resolve(state.savedRepos);
-      });
+      );
     });
   }
 
@@ -494,6 +646,20 @@
     chrome.storage.local.set({ [CONSTANTS.SAVED_REPOS_STORAGE_KEY]: state.savedRepos }, () => {
       void chrome.runtime?.lastError;
     });
+  }
+
+  function saveRepoUiPrefs() {
+    chrome.storage.local.set(
+      {
+        [CONSTANTS.REPO_UI_PREFS_STORAGE_KEY]: {
+          repoViewMode: state.repoViewMode,
+          collapsedRepoFolders: Array.from(state.collapsedRepoFolders)
+        }
+      },
+      () => {
+        void chrome.runtime?.lastError;
+      }
+    );
   }
 
   function upsertSavedRepo(repoObj, options = {}) {
@@ -556,10 +722,39 @@
     return true;
   }
 
+  function splitCustomGroupSegments(groupStr) {
+    return String(groupStr || '')
+      .split(/[\\/>]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function splitRepoNameSegments(repoObj) {
+    if (!repoObj) return [];
+    const owner = String(repoObj.owner || '').trim();
+    const repoName = String(repoObj.repo || '').trim();
+    const nameParts = repoName
+      .split(/[/_\-]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const segments = [];
+    if (owner) segments.push(owner);
+    if (nameParts.length > 0) segments.push(...nameParts);
+    else if (repoName) segments.push(repoName);
+    return segments;
+  }
+
   function getRepoGroups() {
     const set = new Set();
     for (const r of state.savedRepos) {
-      if (r.group) set.add(r.group);
+      if (!r.group) continue;
+      const parts = splitCustomGroupSegments(r.group);
+      if (parts.length === 0) continue;
+      let acc = '';
+      for (const p of parts) {
+        acc = acc ? `${acc}/${p}` : p;
+        set.add(acc);
+      }
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   }
@@ -571,7 +766,10 @@
     const filtered = state.savedRepos.filter((r) => {
       if (gf === 'favorites' && !r.favorite) return false;
       if (gf === 'ungrouped' && r.group) return false;
-      if (gf !== 'all' && gf !== 'favorites' && gf !== 'ungrouped' && r.group !== gf) return false;
+      if (gf !== 'all' && gf !== 'favorites' && gf !== 'ungrouped') {
+        const normGrp = splitCustomGroupSegments(r.group).join('/');
+        if (normGrp !== gf && !normGrp.startsWith(`${gf}/`)) return false;
+      }
 
       if (q) {
         const hay = `${r.fullName} ${r.group || ''}`.toLowerCase();
@@ -600,6 +798,136 @@
     });
 
     return filtered;
+  }
+
+  function buildRepoTree(repos, mode = state.repoViewMode) {
+    const root = {
+      type: 'folder',
+      name: '',
+      key: '',
+      kind: 'root',
+      folders: new Map(),
+      repos: []
+    };
+
+    const ensureFolder = (parentNode, segName, segKind) => {
+      const lookupKey = `${segKind}::${segName.toLowerCase()}`;
+      if (!parentNode.folders.has(lookupKey)) {
+        const fullKey = parentNode.key ? `${parentNode.key}/${segName}` : `${mode}::${segName}`;
+        parentNode.folders.set(lookupKey, {
+          type: 'folder',
+          name: segName,
+          key: fullKey,
+          kind: segKind,
+          folders: new Map(),
+          repos: []
+        });
+      }
+      return parentNode.folders.get(lookupKey);
+    };
+
+    for (const repoObj of repos) {
+      if (mode === 'tree_group') {
+        const grpSegs = splitCustomGroupSegments(repoObj.group);
+        const folders = grpSegs.length > 0 ? grpSegs : ['Sin grupo'];
+        let curr = root;
+        for (const seg of folders) {
+          curr = ensureFolder(curr, seg, grpSegs.length > 0 ? 'group' : 'ungrouped');
+        }
+        curr.repos.push({
+          leafName: repoObj.fullName,
+          showFullSublabel: false,
+          repo: repoObj
+        });
+      } else if (mode === 'tree_group_name') {
+        const grpSegs = splitCustomGroupSegments(repoObj.group);
+        const grpFolders = grpSegs.length > 0 ? grpSegs : ['Sin grupo'];
+        let curr = root;
+        for (const seg of grpFolders) {
+          curr = ensureFolder(curr, seg, grpSegs.length > 0 ? 'group' : 'ungrouped');
+        }
+        const nameSegs = splitRepoNameSegments(repoObj);
+        for (let i = 0; i < nameSegs.length - 1; i++) {
+          curr = ensureFolder(curr, nameSegs[i], i === 0 ? 'owner' : 'segment');
+        }
+        curr.repos.push({
+          leafName: nameSegs[nameSegs.length - 1] || repoObj.repo || repoObj.fullName,
+          showFullSublabel: nameSegs.length > 1,
+          repo: repoObj
+        });
+      } else {
+        // 'tree_name': A/B_C-D -> A -> B -> C -> D
+        const nameSegs = splitRepoNameSegments(repoObj);
+        let curr = root;
+        for (let i = 0; i < nameSegs.length - 1; i++) {
+          curr = ensureFolder(curr, nameSegs[i], i === 0 ? 'owner' : 'segment');
+        }
+        curr.repos.push({
+          leafName: nameSegs[nameSegs.length - 1] || repoObj.repo || repoObj.fullName,
+          showFullSublabel: nameSegs.length > 1,
+          repo: repoObj
+        });
+      }
+    }
+
+    const currentFullLower = (state.repo?.fullName || '').toLowerCase();
+    const sortMode = state.repoSort;
+
+    function finalizeRepoNode(node) {
+      const allRepos = [];
+      let maxTs = 0;
+      let hasFavorite = false;
+      let hasActive = false;
+
+      const folderList = Array.from(node.folders.values());
+      for (const f of folderList) {
+        finalizeRepoNode(f);
+        allRepos.push(...f.allRepos);
+        if (f.maxTs > maxTs) maxTs = f.maxTs;
+        if (f.hasFavorite) hasFavorite = true;
+        if (f.hasActive) hasActive = true;
+      }
+
+      for (const item of node.repos) {
+        const r = item.repo;
+        allRepos.push(r);
+        const ts = r.lastVisitedAt || r.addedAt || 0;
+        if (ts > maxTs) maxTs = ts;
+        if (r.favorite) hasFavorite = true;
+        if (r.fullName.toLowerCase() === currentFullLower) hasActive = true;
+      }
+
+      folderList.sort((a, b) => {
+        // En modos por grupo, "Sin grupo" siempre queda al final
+        if (a.kind === 'ungrouped' && b.kind !== 'ungrouped') return 1;
+        if (b.kind === 'ungrouped' && a.kind !== 'ungrouped') return -1;
+
+        if (sortMode === 'fav_first') {
+          if (a.hasFavorite !== b.hasFavorite) return a.hasFavorite ? -1 : 1;
+          const diff = (b.maxTs || 0) - (a.maxTs || 0);
+          if (diff !== 0) return diff;
+          return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        if (sortMode === 'alpha_desc') {
+          return b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        if (sortMode === 'recent_desc') {
+          const diff = (b.maxTs || 0) - (a.maxTs || 0);
+          if (diff !== 0) return diff;
+          return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      });
+
+      node.sortedFolders = folderList;
+      node.allRepos = allRepos;
+      node.maxTs = maxTs;
+      node.hasFavorite = hasFavorite;
+      node.hasActive = hasActive;
+    }
+
+    finalizeRepoNode(root);
+    return root;
   }
 
   // =====================================================================
@@ -1113,6 +1441,10 @@
     parseGitHubRepo,
     parseRepoInput,
     extractPrNumberFromMessage,
+    extractRevertInfo,
+    rebuildRevertRelations,
+    markRecentRevertedSha,
+    getRevertRelationForSha,
     getBranchColor,
     getBranchWidth,
     rebuildTagsBySha,
@@ -1121,12 +1453,16 @@
     pushNavHistory,
     loadSavedRepos,
     saveSavedRepos,
+    saveRepoUiPrefs,
     upsertSavedRepo,
     removeSavedRepo,
     toggleRepoFavorite,
     setRepoGroup,
+    splitCustomGroupSegments,
+    splitRepoNameSegments,
     getRepoGroups,
     getFilteredSortedRepos,
+    buildRepoTree,
     compareBranchesBySort,
     getOrderedSelectedBranches,
     buildBranchTree,

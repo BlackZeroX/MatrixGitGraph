@@ -2,38 +2,7 @@
    MATRIX GIT GRAPH v2.5 — DRAWERS (REPOS / PATs) Y SIDEBAR (RAMAS / TAGS)
    ===================================================================== */
 
-/* ===== Gestor de Repositorios (Drawer) ===== */
-.mgg-repo-drawer {
-  position: relative;
-  display: none;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px 12px 14px;
-  background: #030d06;
-  border-bottom: 1.5px solid var(--mgg-green);
-  max-height: 62vh;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-.mgg-repo-drawer.mgg-open {
-  display: flex;
-}
-
-.mgg-repo-drawer-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.mgg-repo-drawer-title {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--mgg-green);
-  letter-spacing: 0.6px;
-}
+/* ===== Gestor de Repositorios (Popup) ===== */
 
 .mgg-repo-add-form,
 .mgg-repo-toolbar {
@@ -143,58 +112,7 @@
   flex-shrink: 0;
 }
 
-.mgg-repo-drawer-resizer,
-.mgg-drawer-resizer {
-  position: absolute;
-  bottom: -3px;
-  left: 0;
-  width: 100%;
-  height: 6px;
-  cursor: row-resize;
-  z-index: 12;
-}
-
-.mgg-repo-drawer-resizer:hover,
-.mgg-repo-drawer-resizer.mgg-resizing,
-.mgg-drawer-resizer:hover,
-.mgg-drawer-resizer.mgg-resizing {
-  background: rgba(0, 255, 65, 0.55);
-}
-
-/* ===== Gestor Multi-PAT (Drawer) ===== */
-.mgg-token-drawer {
-  position: relative;
-  display: none;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
-  background: #041007;
-  border-bottom: 1.5px solid var(--mgg-green-dim);
-  box-shadow: inset 0 0 18px rgba(0, 255, 65, 0.08);
-  flex-shrink: 0;
-  max-height: 60vh;
-  overflow-y: auto;
-  box-sizing: border-box;
-}
-
-.mgg-token-drawer.mgg-open {
-  display: flex;
-}
-
-.mgg-token-drawer-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.mgg-token-drawer-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--mgg-green);
-  letter-spacing: 0.6px;
-}
+/* ===== Gestor Multi-PAT (Popup) ===== */
 
 .mgg-token-form {
   display: flex;
@@ -608,4 +526,150 @@
   font-size: 10px;
   line-height: 14px;
   flex-shrink: 0;
+}
+
+/* ===== Edición inline de grupo en Popup de Repos ===== */
+.mgg-repo-row {
+  flex-wrap: wrap;
+}
+
+.mgg-inline-grp-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding-top: 6px;
+  margin-top: 4px;
+  border-top: 1px dashed #0d4a1b;
+}
+
+.mgg-inline-grp-input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.mgg-repo-row:focus-visible,
+.mgg-token-row:focus-visible,
+.mgg-tree-folder-row:focus-visible,
+.mgg-branch-item:focus-visible,
+.mgg-tag-item:focus-visible {
+  outline: 1.5px solid var(--mgg-cyan);
+  outline-offset: -1px;
+  background: rgba(0, 240, 255, 0.11);
+}
+
+/* ===== Vista en Árbol de Repositorios (por Nombre / _ - o Grupos Personalizados) ===== */
+.mgg-repo-tree-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mgg-repo-tree-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: #051609;
+  border: 1px solid #0d421a;
+  color: var(--mgg-green);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.mgg-repo-tree-folder-row:hover {
+  background: #092410;
+  border-color: var(--mgg-green-dim);
+}
+
+.mgg-repo-tree-folder-row.mgg-repo-folder-group {
+  border-color: rgba(0, 240, 255, 0.35);
+  color: var(--mgg-cyan);
+  background: #04171c;
+}
+
+.mgg-repo-tree-folder-row.mgg-repo-folder-group:hover {
+  background: #06252e;
+  border-color: var(--mgg-cyan);
+}
+
+.mgg-repo-tree-folder-row.mgg-repo-folder-ungrouped {
+  color: #82b58e;
+  border-style: dashed;
+}
+
+.mgg-repo-tree-folder-row.mgg-repo-tree-has-active {
+  box-shadow: inset 3px 0 0 var(--mgg-green);
+}
+
+.mgg-repo-tree-toggle {
+  width: 12px;
+  text-align: center;
+  flex-shrink: 0;
+  color: var(--mgg-green);
+}
+
+.mgg-repo-tree-icon {
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.mgg-repo-tree-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgg-repo-tree-fav {
+  color: var(--mgg-amber);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.mgg-repo-tree-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(0, 255, 65, 0.1);
+  border: 1px solid #0f5c22;
+  color: #7dff9f;
+  flex-shrink: 0;
+}
+
+.mgg-repo-tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 16px;
+  margin-left: 10px;
+  border-left: 1.5px dashed rgba(0, 255, 65, 0.28);
+}
+
+.mgg-repo-tree-children.mgg-collapsed {
+  display: none;
+}
+
+.mgg-repo-subfull {
+  font-size: 10px;
+  color: #4b9c5e;
+  background: rgba(0, 255, 65, 0.06);
+  border: 1px solid #0c3d18;
+  border-radius: 3px;
+  padding: 0 5px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgg-repo-tree-folder-row:focus-visible {
+  outline: 1.5px solid var(--mgg-cyan);
+  outline-offset: -1px;
+  background: rgba(0, 240, 255, 0.12);
 }

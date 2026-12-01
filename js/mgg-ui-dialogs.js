@@ -8,6 +8,12 @@
   let dialogBackdropEl = null;
   let contextMenuEl = null;
 
+  let dialogInitialSnapshot = '';
+  let dialogManualDirty = false;
+  let dialogLastFocusedEl = null;
+  let backdropMouseDownTarget = null;
+  let menuAnchorEl = null;
+
   // =====================================================================
   // 1. UTILIDAD GENÉRICA PARA PANELES REDIMENSIONABLES
   // =====================================================================
@@ -64,7 +70,7 @@
   }
 
   // =====================================================================
-  // 2. MENÚ CONTEXTUAL FLOTANTE
+  // 2. MENÚ CONTEXTUAL FLOTANTE Y ANCLADO (CON TECLADO ↑/↓/Tab/Esc)
   // =====================================================================
 
   function ensureContextMenu() {
@@ -77,18 +83,49 @@
 
     document.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
-      if (contextMenuEl && contextMenuEl.classList.contains('mgg-open') && !contextMenuEl.contains(e.target)) {
-        closeContextMenu();
-      }
+      if (!contextMenuEl || !contextMenuEl.classList.contains('mgg-open')) return;
+      if (contextMenuEl.contains(e.target)) return;
+      if (menuAnchorEl && menuAnchorEl.contains(e.target)) return;
+      closeContextMenu();
     });
 
     contextMenuEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
     });
+
+    contextMenuEl.addEventListener('keydown', (e) => {
+      const items = Array.from(contextMenuEl.querySelectorAll('.mgg-ctx-item:not([disabled])'));
+      if (items.length === 0) return;
+      const idx = items.indexOf(document.activeElement);
+
+      if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        items[(idx + 1 + items.length) % items.length].focus();
+      } else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
+        e.preventDefault();
+        items[(idx - 1 + items.length) % items.length].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        const prevAnchor = menuAnchorEl;
+        closeContextMenu();
+        prevAnchor?.focus?.();
+      }
+    });
   }
 
   function closeContextMenu() {
+    if (menuAnchorEl) {
+      menuAnchorEl.classList.remove('mgg-menu-active');
+      menuAnchorEl.setAttribute('aria-expanded', 'false');
+      menuAnchorEl = null;
+    }
     if (!contextMenuEl) return;
     contextMenuEl.classList.remove('mgg-open');
     contextMenuEl.innerHTML = '';
@@ -98,12 +135,26 @@
     return Boolean(contextMenuEl && contextMenuEl.classList.contains('mgg-open'));
   }
 
-  function openContextMenu(clientX, clientY, headerTitle, items = []) {
+  function openContextMenu(clientX, clientY, headerTitle, items = [], options = {}) {
     ensureContextMenu();
+    const { anchorEl = null, forceOpen = false } = options;
+
+    // Toggle natural si se vuelve a dar clic sobre el mismo botón superior anclado
+    if (anchorEl && !forceOpen && isContextMenuOpen() && menuAnchorEl === anchorEl) {
+      closeContextMenu();
+      return;
+    }
+
     closeContextMenu();
 
     const validItems = items.filter(Boolean);
     if (validItems.length === 0) return;
+
+    if (anchorEl) {
+      menuAnchorEl = anchorEl;
+      anchorEl.classList.add('mgg-menu-active');
+      anchorEl.setAttribute('aria-expanded', 'true');
+    }
 
     const headerHtml = headerTitle
       ? `<div class="mgg-ctx-header">${MGG.escapeHtml(headerTitle)}</div>`
@@ -112,6 +163,9 @@
     const bodyHtml = validItems
       .map((item, idx) => {
         if (item.separator) return '<div class="mgg-ctx-sep"></div>';
+        if (item.groupLabel) {
+          return `<div class="mgg-ctx-group-label">${MGG.escapeHtml(item.groupLabel)}</div>`;
+        }
 
         const variantCls =
           item.variant === 'cyan'
@@ -122,17 +176,24 @@
                 ? 'mgg-ctx-danger'
                 : '';
         const disabledCls = item.disabled ? 'mgg-ctx-disabled' : '';
-        const iconHtml = item.icon ? `<span>${item.icon}</span>` : '';
+        const checkedCls = item.checked ? 'mgg-ctx-checked' : '';
+        const iconHtml = item.icon ? `<span class="mgg-ctx-icon">${item.icon}</span>` : '';
+        const checkHtml =
+          typeof item.checked === 'boolean'
+            ? `<span class="mgg-ctx-check">${item.checked ? '✓' : ''}</span>`
+            : '';
 
         return `
           <button
             type="button"
-            class="mgg-ctx-item ${variantCls} ${disabledCls}"
+            role="menuitem"
+            class="mgg-ctx-item ${variantCls} ${disabledCls} ${checkedCls}"
             data-ctx-idx="${idx}"
             ${item.disabled ? 'disabled' : ''}
           >
             ${iconHtml}
-            <span>${MGG.escapeHtml(item.label)}</span>
+            <span class="mgg-ctx-label">${MGG.escapeHtml(item.label)}</span>
+            ${checkHtml}
           </button>
         `;
       })
@@ -160,22 +221,112 @@
     contextMenuEl.style.left = `${Math.round(left)}px`;
     contextMenuEl.style.top = `${Math.round(top)}px`;
 
-    contextMenuEl.querySelectorAll('.mgg-ctx-item:not([disabled])').forEach((btn) => {
+    const actionButtons = Array.from(
+      contextMenuEl.querySelectorAll('.mgg-ctx-item:not([disabled])')
+    );
+
+    actionButtons.forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const idx = Number(btn.getAttribute('data-ctx-idx'));
         const actionItem = validItems[idx];
-        closeContextMenu();
+        const keepOpen = Boolean(actionItem?.keepOpen);
+        if (!keepOpen) closeContextMenu();
         if (actionItem && typeof actionItem.onClick === 'function') {
           actionItem.onClick();
         }
       });
     });
+
+    if (actionButtons.length > 0) {
+      actionButtons[0].focus({ preventScroll: true });
+    }
+  }
+
+  function openAnchoredMenu(anchorEl, headerTitle, items = [], options = {}) {
+    if (!anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    openContextMenu(rect.left, rect.bottom + 4, headerTitle, items, {
+      ...options,
+      anchorEl
+    });
   }
 
   // =====================================================================
-  // 3. MONTAJE Y CONTROL DE DIÁLOGOS
+  // 3. MONTAJE, PROTECCIÓN CONTRA CIERRES ACCIDENTALES Y FOCUS TRAP
   // =====================================================================
+
+  function getDialogFormSnapshot(box) {
+    if (!box) return '';
+    const fields = Array.from(
+      box.querySelectorAll(
+        'input:not([data-mgg-ignore-dirty]), textarea:not([data-mgg-ignore-dirty]), select:not([data-mgg-ignore-dirty])'
+      )
+    );
+    return JSON.stringify(
+      fields.map((el, i) => {
+        const key = el.id || el.name || el.getAttribute('data-field') || `${el.type}_${i}`;
+        if (el.type === 'checkbox' || el.type === 'radio') return [key, el.checked];
+        return [key, el.value];
+      })
+    );
+  }
+
+  function captureDialogSnapshot() {
+    const box = dialogBackdropEl?.querySelector('#mgg-dialog-box');
+    dialogInitialSnapshot = getDialogFormSnapshot(box);
+    dialogManualDirty = false;
+    box?.querySelector('#mgg-unsaved-confirm')?.remove();
+  }
+
+  function markDialogDirty(isDirty = true) {
+    dialogManualDirty = Boolean(isDirty);
+    if (!dialogManualDirty) {
+      dialogBackdropEl?.querySelector('#mgg-unsaved-confirm')?.remove();
+    }
+  }
+
+  function hasDialogUnsavedChanges() {
+    if (!isDialogOpen()) return false;
+    if (dialogManualDirty) return true;
+    const box = dialogBackdropEl?.querySelector('#mgg-dialog-box');
+    if (!box) return false;
+    return getDialogFormSnapshot(box) !== dialogInitialSnapshot;
+  }
+
+  function showUnsavedCloseConfirm() {
+    const box = dialogBackdropEl?.querySelector('#mgg-dialog-box');
+    if (!box) return;
+
+    let bar = box.querySelector('#mgg-unsaved-confirm');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'mgg-unsaved-confirm';
+      bar.className = 'mgg-unsaved-confirm';
+      bar.setAttribute('role', 'alertdialog');
+      bar.innerHTML = `
+        <span>⚠ Hay cambios sin guardar en este popup. ¿Deseas descartarlos y cerrar?</span>
+        <div class="mgg-unsaved-confirm-actions">
+          <button type="button" id="mgg-unsaved-stay" class="mgg-btn mgg-btn-sm">Seguir editando</button>
+          <button type="button" id="mgg-unsaved-discard" class="mgg-btn mgg-btn-sm mgg-btn-close">Descartar y cerrar</button>
+        </div>
+      `;
+      box.prepend(bar);
+
+      bar.querySelector('#mgg-unsaved-stay').addEventListener('click', () => {
+        bar.remove();
+      });
+
+      bar.querySelector('#mgg-unsaved-discard').addEventListener('click', () => {
+        closeDialog({ force: true });
+      });
+    }
+
+    bar.classList.remove('mgg-shake');
+    void bar.offsetWidth;
+    bar.classList.add('mgg-shake');
+    bar.querySelector('#mgg-unsaved-stay')?.focus();
+  }
 
   function mount(modalEl) {
     if (!modalEl) return;
@@ -185,10 +336,47 @@
       dialogBackdropEl = document.createElement('div');
       dialogBackdropEl.id = 'mgg-dialog-backdrop';
       dialogBackdropEl.className = 'mgg-dialog-backdrop';
-      dialogBackdropEl.innerHTML = '<div id="mgg-dialog-box" class="mgg-dialog-box"></div>';
-      dialogBackdropEl.addEventListener('click', (e) => {
-        if (e.target === dialogBackdropEl) closeDialog();
+      dialogBackdropEl.innerHTML =
+        '<div id="mgg-dialog-box" class="mgg-dialog-box" role="dialog" aria-modal="true"></div>';
+
+      // Evita cerrar si el usuario empezó a seleccionar texto dentro del popup y soltó fuera
+      dialogBackdropEl.addEventListener('mousedown', (e) => {
+        backdropMouseDownTarget = e.target;
       });
+
+      dialogBackdropEl.addEventListener('click', (e) => {
+        if (e.target === dialogBackdropEl && backdropMouseDownTarget === dialogBackdropEl) {
+          requestCloseDialog();
+        }
+        backdropMouseDownTarget = null;
+      });
+
+      // Focus trap con Tab / Shift+Tab dentro del popup activo
+      dialogBackdropEl.addEventListener('keydown', (e) => {
+        if (!isDialogOpen()) return;
+        if (e.key !== 'Tab') return;
+        const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+        if (!box) return;
+
+        const focusables = Array.from(
+          box.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus();
+        }
+      });
+
       modalEl.appendChild(dialogBackdropEl);
     }
   }
@@ -197,10 +385,47 @@
     return Boolean(dialogBackdropEl && dialogBackdropEl.classList.contains('mgg-open'));
   }
 
-  function closeDialog() {
+  function requestCloseDialog({ force = false } = {}) {
+    if (!isDialogOpen()) return true;
+    if (!force && hasDialogUnsavedChanges()) {
+      showUnsavedCloseConfirm();
+      return false;
+    }
+    return closeDialog({ force: true });
+  }
+
+  function closeDialog({ force = false } = {}) {
+    if (!force && isDialogOpen() && hasDialogUnsavedChanges()) {
+      showUnsavedCloseConfirm();
+      return false;
+    }
     closeContextMenu();
-    if (!dialogBackdropEl) return;
+    if (!dialogBackdropEl) return true;
+    const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+    box?.classList.remove('mgg-dialog-lg');
     dialogBackdropEl.classList.remove('mgg-open');
+    dialogInitialSnapshot = '';
+    dialogManualDirty = false;
+    backdropMouseDownTarget = null;
+    const toRestore = dialogLastFocusedEl;
+    dialogLastFocusedEl = null;
+    if (toRestore && document.contains(toRestore)) {
+      toRestore.focus?.({ preventScroll: true });
+    }
+    return true;
+  }
+
+  function prepareDialogOpen({ large = false } = {}) {
+    closeContextMenu();
+    if (!isDialogOpen()) {
+      dialogLastFocusedEl = document.activeElement;
+    }
+    const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+    box.classList.toggle('mgg-dialog-lg', large);
+    box.innerHTML = '';
+    dialogInitialSnapshot = '';
+    dialogManualDirty = false;
+    return box;
   }
 
   // =====================================================================
@@ -210,7 +435,7 @@
   function openCreatePrDialog(options = {}) {
     if (!dialogBackdropEl || !state.repo) return;
     const { owner, repo } = state.repo;
-    const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+    const box = prepareDialogOpen();
 
     const allBranches = [...state.branches].sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
@@ -229,9 +454,11 @@
           <button type="button" id="mgg-dlg-ok" class="mgg-btn mgg-btn-sm">Cerrar</button>
         </div>
       `;
-      box.querySelector('#mgg-dlg-close').addEventListener('click', closeDialog);
-      box.querySelector('#mgg-dlg-ok').addEventListener('click', closeDialog);
+      box.querySelector('#mgg-dlg-close').addEventListener('click', () => closeDialog({ force: true }));
+      box.querySelector('#mgg-dlg-ok').addEventListener('click', () => closeDialog({ force: true }));
+      captureDialogSnapshot();
       dialogBackdropEl.classList.add('mgg-open');
+      box.querySelector('#mgg-dlg-ok')?.focus();
       return;
     }
 
@@ -243,7 +470,6 @@
     let defaultBase = options.base && branchNames.includes(options.base) ? options.base : '';
 
     if (!defaultBase) {
-      // Prioriza siempre una rama troncal (primero entre seleccionadas, luego en todo el repo)
       defaultBase =
         orderedSelected.find((n) => basePriority.includes(n.toLowerCase()) && n !== defaultHead) ||
         branchNames.find((n) => basePriority.includes(n.toLowerCase()) && n !== defaultHead) ||
@@ -370,7 +596,7 @@
       refreshPreview();
     });
 
-    box.querySelector('#mgg-dlg-close').addEventListener('click', closeDialog);
+    box.querySelector('#mgg-dlg-close').addEventListener('click', () => requestCloseDialog());
     refreshPreview();
 
     const validateFields = () => {
@@ -406,6 +632,7 @@
         )}" target="_blank" rel="noopener noreferrer" style="color:#00f0ff; text-decoration:underline;">Abrir ${MGG.escapeHtml(
           prLabel
         )} en GitHub ↗</a>`;
+        captureDialogSnapshot();
         window.open(res.url, '_blank', 'noopener,noreferrer');
         callbacks.setStatus(`${prLabel} creado (${headSel.value} → ${baseSel.value}).`);
         return;
@@ -470,6 +697,7 @@
       showPrResult(res, false);
     });
 
+    captureDialogSnapshot();
     dialogBackdropEl.classList.add('mgg-open');
     titleInput.focus();
     titleInput.select();
@@ -482,7 +710,7 @@
   function openCreateTagDialog(commit) {
     if (!dialogBackdropEl || !state.repo || !commit) return;
     const { owner, repo } = state.repo;
-    const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+    const box = prepareDialogOpen();
     const hasApiToken = state.tokens.length > 0;
     const shortSha = commit.shortSha || commit.sha.slice(0, 7);
 
@@ -540,7 +768,7 @@
     msgInput.addEventListener('input', updatePreview);
     updatePreview();
 
-    box.querySelector('#mgg-dlg-close').addEventListener('click', closeDialog);
+    box.querySelector('#mgg-dlg-close').addEventListener('click', () => requestCloseDialog());
 
     box.querySelector('#mgg-tag-copy-cmd').addEventListener('click', (e) => {
       navigator.clipboard?.writeText(cmdEl.textContent);
@@ -566,6 +794,7 @@
     };
 
     const onTagCreated = async (tagName) => {
+      captureDialogSnapshot();
       feedbackEl.style.color = '#00ff41';
       feedbackEl.textContent = `Tag "${tagName}" creado correctamente. Actualizando grafo...`;
       await MGG.github.fetchRepoTags(owner, repo);
@@ -579,7 +808,7 @@
         callbacks.showCommitDetails(state.commitMap.get(state.activeSha));
       }
       callbacks.setStatus(`Tag "${tagName}" creado en ${shortSha}.`);
-      setTimeout(() => closeDialog(), 900);
+      setTimeout(() => closeDialog({ force: true }), 900);
     };
 
     const apiBtn = box.querySelector('#mgg-tag-submit-api');
@@ -629,6 +858,7 @@
       }
     });
 
+    captureDialogSnapshot();
     dialogBackdropEl.classList.add('mgg-open');
     nameInput.focus();
   }
@@ -636,7 +866,7 @@
   function openDeleteTagDialog(tagName, tagSha = '') {
     if (!dialogBackdropEl || !state.repo || !tagName) return;
     const { owner, repo } = state.repo;
-    const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+    const box = prepareDialogOpen();
     const hasApiToken = state.tokens.length > 0;
     const deleteGitCmd = `git push origin :refs/tags/${tagName}`;
 
@@ -668,7 +898,7 @@
     `;
 
     const feedbackEl = box.querySelector('#mgg-dlg-feedback');
-    box.querySelector('#mgg-dlg-close').addEventListener('click', closeDialog);
+    box.querySelector('#mgg-dlg-close').addEventListener('click', () => requestCloseDialog());
 
     box.querySelector('#mgg-del-tag-copy').addEventListener('click', (e) => {
       navigator.clipboard?.writeText(deleteGitCmd);
@@ -689,7 +919,7 @@
         callbacks.showCommitDetails(state.commitMap.get(state.activeSha));
       }
       callbacks.setStatus(`Tag "${tagName}" eliminado.`);
-      setTimeout(() => closeDialog(), 800);
+      setTimeout(() => closeDialog({ force: true }), 800);
     };
 
     const apiBtn = box.querySelector('#mgg-del-tag-api');
@@ -726,7 +956,9 @@
       }
     });
 
+    captureDialogSnapshot();
     dialogBackdropEl.classList.add('mgg-open');
+    box.querySelector('#mgg-dlg-close')?.focus();
   }
 
   // =====================================================================
@@ -736,7 +968,7 @@
   function openPrRevertDialog(commit, detectedPrNumber) {
     if (!dialogBackdropEl || !state.repo || !commit) return;
     const { owner, repo } = state.repo;
-    const box = dialogBackdropEl.querySelector('#mgg-dialog-box');
+    const box = prepareDialogOpen();
     const shortSha = commit.shortSha || commit.sha.slice(0, 7);
     const isMerge = Array.isArray(commit.parents) && commit.parents.length > 1;
     const gitRevertCmd = isMerge ? `git revert -m 1 ${commit.sha}` : `git revert ${commit.sha}`;
@@ -790,7 +1022,7 @@
     prInput.addEventListener('input', updatePrLink);
     updatePrLink();
 
-    box.querySelector('#mgg-dlg-close').addEventListener('click', closeDialog);
+    box.querySelector('#mgg-dlg-close').addEventListener('click', () => requestCloseDialog());
 
     box.querySelector('#mgg-revert-copy-cmd').addEventListener('click', (e) => {
       navigator.clipboard?.writeText(gitRevertCmd);
@@ -816,33 +1048,240 @@
       execBtn.disabled = false;
 
       if (res.ok) {
+        captureDialogSnapshot();
+        MGG.markRecentRevertedSha(commit.sha, prNum, res.url);
+        callbacks.renderGraph();
+        if (state.activeSha === commit.sha) {
+          callbacks.showSelectionDetails();
+        }
         feedbackEl.style.color = '#00ff41';
         feedbackEl.innerHTML = `PR Revert generado. <a href="${MGG.escapeHtml(
           res.url
         )}" target="_blank" rel="noopener noreferrer" style="color:#00f0ff; text-decoration:underline;">Abrir PR de reverso ↗</a>`;
         window.open(res.url, '_blank', 'noopener,noreferrer');
-        callbacks.setStatus(`Revert del PR #${prNum} iniciado en GitHub.`);
+        callbacks.setStatus(`Revert del PR #${prNum} iniciado en GitHub y marcado en el grafo.`);
       } else {
         feedbackEl.style.color = '#ff4d6d';
         feedbackEl.textContent = res.error || 'No se pudo ejecutar el PR Revert.';
       }
     });
 
+    captureDialogSnapshot();
     dialogBackdropEl.classList.add('mgg-open');
     prInput.focus();
+  }
+
+  // =====================================================================
+  // 7. POPUP: GESTOR DE REPOSITORIOS (REEMPLAZA ACORDEÓN DIV)
+  // =====================================================================
+
+  function openReposDialog() {
+    if (!dialogBackdropEl) return;
+    const box = prepareDialogOpen({ large: true });
+
+    box.innerHTML = `
+      <div class="mgg-dialog-title">
+        <span>📚 GESTOR DE REPOSITORIOS VISITADOS Y GUARDADOS</span>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span id="mgg-repo-drawer-count" style="font-size:11px; color:#00f0ff;">0 repositorios</span>
+          <button type="button" id="mgg-dlg-close" class="mgg-btn mgg-btn-sm mgg-btn-close">✕</button>
+        </div>
+      </div>
+
+      <div class="mgg-repo-add-form">
+        <input
+          type="text"
+          id="mgg-add-repo-input"
+          class="mgg-input"
+          placeholder="Agregar repo: owner/repo o URL de GitHub..."
+          style="flex: 1; min-width: 220px;"
+        />
+        <input
+          type="text"
+          id="mgg-add-repo-group"
+          class="mgg-input"
+          placeholder="Grupo / subgrupo (ej. Trabajo/Backend)"
+          style="width: 220px;"
+        />
+        <button type="button" id="mgg-add-repo-btn" class="mgg-btn">+ Agregar Repo</button>
+      </div>
+
+      <div class="mgg-repo-toolbar">
+        <input
+          type="text"
+          id="mgg-repo-search"
+          class="mgg-input"
+          data-mgg-ignore-dirty="1"
+          placeholder="Buscar por nombre o grupo..."
+          value="${MGG.escapeHtml(state.repoSearch || '')}"
+          style="flex: 1; min-width: 160px;"
+        />
+        <select id="mgg-repo-view-mode" class="mgg-select" data-mgg-ignore-dirty="1" title="Modo de organización de repositorios">
+          <option value="tree_name">Árbol: Nombre (/ _ -)</option>
+          <option value="tree_group">Árbol: Grupos personalizados</option>
+          <option value="tree_group_name">Árbol: Grupo → Nombre</option>
+          <option value="list">Vista: Lista plana</option>
+        </select>
+        <select id="mgg-repo-group-filter" class="mgg-select" data-mgg-ignore-dirty="1" title="Filtrar por grupo o favoritos">
+          <option value="all">Filtro: Todos</option>
+          <option value="favorites">Filtro: ★ Favoritos</option>
+          <option value="ungrouped">Filtro: Sin grupo</option>
+        </select>
+        <select id="mgg-repo-sort" class="mgg-select" data-mgg-ignore-dirty="1" title="Ordenar repositorios">
+          <option value="recent_desc">Orden: Recientes ↓</option>
+          <option value="fav_first">Orden: Favoritos primero</option>
+          <option value="alpha_asc">Orden: Alfabético (A → Z)</option>
+          <option value="alpha_desc">Orden: Alfabético (Z → A)</option>
+        </select>
+        <button type="button" id="mgg-repo-tree-expand" class="mgg-btn mgg-btn-sm" title="Expandir todas las ramas del árbol">⊞</button>
+        <button type="button" id="mgg-repo-tree-collapse" class="mgg-btn mgg-btn-sm" title="Colapsar todas las ramas del árbol">⊟</button>
+      </div>
+
+      <div id="mgg-repo-list" class="mgg-repo-list mgg-popup-scroll-list"></div>
+    `;
+
+    const viewSel = box.querySelector('#mgg-repo-view-mode');
+    viewSel.value = state.repoViewMode || 'tree_name';
+    box.querySelector('#mgg-repo-sort').value = state.repoSort || 'recent_desc';
+    box.querySelector('#mgg-dlg-close').addEventListener('click', () => requestCloseDialog());
+
+    const submitAdd = () => {
+      const added = MGG.panels.addRepoFromForm(box);
+      if (added) captureDialogSnapshot();
+    };
+
+    box.querySelector('#mgg-add-repo-btn').addEventListener('click', submitAdd);
+    box.querySelector('#mgg-add-repo-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitAdd();
+    });
+    box.querySelector('#mgg-add-repo-group').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitAdd();
+    });
+
+    box.querySelector('#mgg-repo-search').addEventListener('input', (e) => {
+      state.repoSearch = e.target.value;
+      MGG.panels.renderRepoManagerList(box);
+    });
+    viewSel.addEventListener('change', (e) => {
+      state.repoViewMode = e.target.value;
+      MGG.saveRepoUiPrefs();
+      MGG.panels.renderRepoManagerList(box);
+    });
+    box.querySelector('#mgg-repo-group-filter').addEventListener('change', (e) => {
+      state.repoGroupFilter = e.target.value;
+      MGG.panels.renderRepoManagerList(box);
+    });
+    box.querySelector('#mgg-repo-sort').addEventListener('change', (e) => {
+      state.repoSort = e.target.value;
+      MGG.panels.renderRepoManagerList(box);
+    });
+
+    box.querySelector('#mgg-repo-tree-expand').addEventListener('click', () => {
+      MGG.panels.setAllRepoFoldersCollapsed(false, box);
+    });
+    box.querySelector('#mgg-repo-tree-collapse').addEventListener('click', () => {
+      MGG.panels.setAllRepoFoldersCollapsed(true, box);
+    });
+
+    MGG.panels.renderRepoManagerList(box);
+    captureDialogSnapshot();
+    dialogBackdropEl.classList.add('mgg-open');
+    box.querySelector('#mgg-repo-search')?.focus();
+  }
+
+  // =====================================================================
+  // 8. POPUP: POOL DE TOKENS GITHUB (PAT) (REEMPLAZA ACORDEÓN DIV)
+  // =====================================================================
+
+  function openTokensDialog() {
+    if (!dialogBackdropEl) return;
+    const box = prepareDialogOpen({ large: true });
+
+    box.innerHTML = `
+      <div class="mgg-dialog-title">
+        <span>🔑 POOL DE TOKENS GITHUB (PAT) + SOPORTE SAML SSO</span>
+        <button type="button" id="mgg-dlg-close" class="mgg-btn mgg-btn-sm mgg-btn-close">✕</button>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <label class="mgg-toggle-label">
+          <input type="checkbox" id="mgg-auto-rotate-chk" data-mgg-ignore-dirty="1" ${
+            state.autoRotate ? 'checked' : ''
+          } />
+          <span>Auto-rotar al agotar API (403/429) o error SAML</span>
+        </label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="mgg-check-limits-btn" class="mgg-btn mgg-btn-sm">⚡ Verificar cuotas</button>
+          <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer" class="mgg-btn mgg-btn-sm mgg-btn-sso">Configurar SSO en GitHub ↗</a>
+        </div>
+      </div>
+
+      <div class="mgg-token-form">
+        <input
+          type="text"
+          id="mgg-new-token-alias"
+          class="mgg-input"
+          placeholder="Alias (ej. Personal, Trabajo)"
+          style="width: 190px;"
+        />
+        <input
+          type="password"
+          id="mgg-new-token-value"
+          class="mgg-input"
+          placeholder="Pega aquí tu GitHub PAT (ghp_... / github_pat_...)"
+          style="flex: 1; min-width: 240px;"
+        />
+        <button type="button" id="mgg-add-token-btn" class="mgg-btn">+ Agregar PAT</button>
+      </div>
+
+      <div id="mgg-token-list" class="mgg-token-list mgg-popup-scroll-list"></div>
+    `;
+
+    box.querySelector('#mgg-dlg-close').addEventListener('click', () => requestCloseDialog());
+
+    box.querySelector('#mgg-auto-rotate-chk').addEventListener('change', (e) => {
+      state.autoRotate = e.target.checked;
+      MGG.saveGlobalTokens();
+    });
+
+    box.querySelector('#mgg-check-limits-btn').addEventListener('click', () => {
+      MGG.github.checkAllTokensRateLimit();
+    });
+
+    const submitAddToken = () => {
+      const added = MGG.panels.addNewToken(box);
+      if (added) captureDialogSnapshot();
+    };
+
+    box.querySelector('#mgg-add-token-btn').addEventListener('click', submitAddToken);
+    box.querySelector('#mgg-new-token-value').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitAddToken();
+    });
+
+    MGG.panels.renderTokenList(box);
+    captureDialogSnapshot();
+    dialogBackdropEl.classList.add('mgg-open');
+    box.querySelector('#mgg-new-token-alias')?.focus();
   }
 
   MGG.dialogs = {
     mount,
     bindResizer,
     openContextMenu,
+    openAnchoredMenu,
     closeContextMenu,
     isContextMenuOpen,
     openCreatePrDialog,
     openCreateTagDialog,
     openDeleteTagDialog,
     openPrRevertDialog,
+    openReposDialog,
+    openTokensDialog,
     closeDialog,
-    isDialogOpen
+    requestCloseDialog,
+    isDialogOpen,
+    hasDialogUnsavedChanges,
+    markDialogDirty,
+    captureDialogSnapshot
   };
 })();

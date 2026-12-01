@@ -1,17 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Matrix Git Graph for GitHub",
-  "version": "2.5.0",
+  "version": "2.6.1",
   "author": "Ortega Avila, Miguel Angel",
   "description": "Grafo estilo SourceTree y por columnas con motor topológico dedicado, gestor de repositorios, selección múltiple, diffs inline, menú contextual, Tags, Crear PR y PR Revert en tema Matrix.",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://github.com/*",
     "https://api.github.com/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://github.com/*"],
+      "matches": [
+        "https://github.com/*"
+      ],
       "js": [
         "js/mgg-core.js",
         "js/mgg-diff.js",

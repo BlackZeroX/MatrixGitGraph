@@ -411,3 +411,17 @@ body.mgg-no-select-row {
   user-select: none !important;
   cursor: row-resize !important;
 }
+
+/* ===== Menú superior activo y foco accesible por teclado ===== */
+.mgg-btn.mgg-menu-active {
+  border-color: var(--mgg-cyan);
+  color: var(--mgg-cyan);
+  background: #06252e;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.38);
+}
+
+#mgg-modal :focus-visible,
+#mgg-context-menu :focus-visible {
+  outline: 1.5px solid var(--mgg-cyan);
+  outline-offset: 1px;
+}

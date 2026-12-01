@@ -67,12 +67,51 @@
     if (delBtn) delBtn.disabled = !hasCurrentInSaved;
   }
 
-  function renderRepoManagerList() {
-    if (!ui.overlay) return;
-    const listEl = ui.overlay.querySelector('#mgg-repo-list');
-    const countEl = ui.overlay.querySelector('#mgg-repo-drawer-count');
-    const groupFilterSel = ui.overlay.querySelector('#mgg-repo-group-filter');
+  function getPopupOrOverlayRoot(rootEl) {
+    return rootEl || ui.overlay?.querySelector('#mgg-dialog-box') || ui.overlay;
+  }
+
+  function collectRepoFolderKeys(node, acc = []) {
+    if (!node || !Array.isArray(node.sortedFolders)) return acc;
+    for (const f of node.sortedFolders) {
+      acc.push(f.key);
+      collectRepoFolderKeys(f, acc);
+    }
+    return acc;
+  }
+
+  function setAllRepoFoldersCollapsed(collapse, rootEl = null) {
+    const mode = state.repoViewMode || 'tree_name';
+    if (mode === 'list') return;
+    const prefix = `${mode}::`;
+    for (const k of Array.from(state.collapsedRepoFolders)) {
+      if (k.startsWith(prefix)) state.collapsedRepoFolders.delete(k);
+    }
+    if (collapse) {
+      const tree = MGG.buildRepoTree(MGG.getFilteredSortedRepos(), mode);
+      const keys = collectRepoFolderKeys(tree, []);
+      keys.forEach((k) => state.collapsedRepoFolders.add(k));
+    }
+    MGG.saveRepoUiPrefs();
+    renderRepoManagerList(rootEl);
+  }
+
+  function renderRepoManagerList(rootEl = null) {
+    const root = getPopupOrOverlayRoot(rootEl);
+    if (!root) return;
+    const listEl = root.querySelector('#mgg-repo-list');
+    const countEl = root.querySelector('#mgg-repo-drawer-count');
+    const groupFilterSel = root.querySelector('#mgg-repo-group-filter');
+    const viewSel = root.querySelector('#mgg-repo-view-mode');
+    const expandBtn = root.querySelector('#mgg-repo-tree-expand');
+    const collapseBtn = root.querySelector('#mgg-repo-tree-collapse');
     if (!listEl || !groupFilterSel) return;
+
+    const viewMode = state.repoViewMode || 'tree_name';
+    const isTree = viewMode !== 'list';
+    if (viewSel && viewSel.value !== viewMode) viewSel.value = viewMode;
+    if (expandBtn) expandBtn.style.display = isTree ? 'inline-flex' : 'none';
+    if (collapseBtn) collapseBtn.style.display = isTree ? 'inline-flex' : 'none';
 
     const groups = MGG.getRepoGroups();
     const prevVal = state.repoGroupFilter;
@@ -106,59 +145,191 @@
     }
 
     const currentFull = (state.repo?.fullName || '').toLowerCase();
+    const hasSearch = Boolean(state.repoSearch && state.repoSearch.trim());
 
-    listEl.innerHTML = filtered
-      .map((r) => {
-        const isActive = r.fullName.toLowerCase() === currentFull;
-        const lastVisit = r.lastVisitedAt ? MGG.formatDate(r.lastVisitedAt) : 'Sin visitar';
-        const groupBadge = r.group
-          ? `<span class="mgg-repo-group-badge">${MGG.escapeHtml(r.group)}</span>`
-          : '';
-        const switchBtn = isActive
-          ? '<span class="mgg-btn mgg-btn-sm mgg-btn-active-pill">ACTIVO</span>'
-          : `<button type="button" class="mgg-btn mgg-btn-sm mgg-repo-switch-btn" data-repo="${MGG.escapeHtml(
+    const renderRepoRowHtml = (r, { leafLabel = null, showFullSublabel = false } = {}) => {
+      const isActive = r.fullName.toLowerCase() === currentFull;
+      const lastVisit = r.lastVisitedAt ? MGG.formatDate(r.lastVisitedAt) : 'Sin visitar';
+      const showGroupBadge = r.group && viewMode !== 'tree_group' && viewMode !== 'tree_group_name';
+      const groupBadge = showGroupBadge
+        ? `<span class="mgg-repo-group-badge">${MGG.escapeHtml(r.group)}</span>`
+        : '';
+      const switchBtn = isActive
+        ? '<span class="mgg-btn mgg-btn-sm mgg-btn-active-pill">ACTIVO</span>'
+        : `<button type="button" class="mgg-btn mgg-btn-sm mgg-repo-switch-btn" data-repo="${MGG.escapeHtml(
+            r.fullName
+          )}">Cargar</button>`;
+      const displayName = leafLabel || r.fullName;
+      const subFullHtml =
+        showFullSublabel && displayName !== r.fullName
+          ? `<span class="mgg-repo-subfull" title="${MGG.escapeHtml(r.fullName)}">${MGG.escapeHtml(
               r.fullName
-            )}">Cargar</button>`;
+            )}</span>`
+          : '';
 
-        return `
-          <div class="mgg-repo-row ${isActive ? 'mgg-repo-active' : ''}">
-            <div class="mgg-repo-row-info">
-              <button type="button" class="mgg-repo-fav-btn ${
-                r.favorite ? 'mgg-is-fav' : ''
-              }" data-fav-repo="${MGG.escapeHtml(r.fullName)}" title="${
-          r.favorite ? 'Quitar de favoritos' : 'Marcar como favorito'
-        }">${r.favorite ? '★' : '☆'}</button>
-              <span class="mgg-repo-row-name" data-switch-repo="${MGG.escapeHtml(
-                r.fullName
-              )}" title="Clic para cargar ${MGG.escapeHtml(r.fullName)}">${MGG.escapeHtml(
-          r.fullName
-        )}</span>
-              ${groupBadge}
-              <span class="mgg-repo-last-visit">${MGG.escapeHtml(lastVisit)}</span>
-            </div>
-            <div class="mgg-repo-row-actions">
-              ${switchBtn}
-              <button type="button" class="mgg-btn mgg-btn-sm mgg-repo-edit-grp" data-grp-repo="${MGG.escapeHtml(
-                r.fullName
-              )}" title="Asignar o cambiar grupo">🏷 Grupo</button>
-              <a href="https://github.com/${MGG.escapeHtml(
-                r.fullName
-              )}" target="_blank" rel="noopener noreferrer" class="mgg-btn mgg-btn-sm">GitHub ↗</a>
-              <button type="button" class="mgg-btn mgg-btn-sm mgg-btn-close mgg-repo-del-btn" data-del-repo="${MGG.escapeHtml(
-                r.fullName
-              )}">Eliminar</button>
-            </div>
+      return `
+        <div class="mgg-repo-row ${isActive ? 'mgg-repo-active' : ''}" tabindex="0" data-row-repo="${MGG.escapeHtml(
+        r.fullName
+      )}">
+          <div class="mgg-repo-row-info">
+            <button type="button" class="mgg-repo-fav-btn ${
+              r.favorite ? 'mgg-is-fav' : ''
+            }" data-fav-repo="${MGG.escapeHtml(r.fullName)}" title="${
+        r.favorite ? 'Quitar de favoritos' : 'Marcar como favorito'
+      }">${r.favorite ? '★' : '☆'}</button>
+            <span class="mgg-repo-row-name" data-switch-repo="${MGG.escapeHtml(
+              r.fullName
+            )}" title="Clic para cargar ${MGG.escapeHtml(r.fullName)}">${MGG.escapeHtml(
+        displayName
+      )}</span>
+            ${subFullHtml}
+            ${groupBadge}
+            <span class="mgg-repo-last-visit">${MGG.escapeHtml(lastVisit)}</span>
           </div>
-        `;
-      })
-      .join('');
+          <div class="mgg-repo-row-actions">
+            ${switchBtn}
+            <button type="button" class="mgg-btn mgg-btn-sm mgg-repo-edit-grp" data-grp-repo="${MGG.escapeHtml(
+              r.fullName
+            )}" title="Asignar o cambiar grupo / subgrupo (ej. Trabajo/Backend)">🏷 Grupo</button>
+            <a href="https://github.com/${MGG.escapeHtml(
+              r.fullName
+            )}" target="_blank" rel="noopener noreferrer" class="mgg-btn mgg-btn-sm">GitHub ↗</a>
+            <button type="button" class="mgg-btn mgg-btn-sm mgg-btn-close mgg-repo-del-btn" data-del-repo="${MGG.escapeHtml(
+              r.fullName
+            )}">Eliminar</button>
+          </div>
+        </div>
+      `;
+    };
+
+    if (!isTree) {
+      listEl.innerHTML = filtered.map((r) => renderRepoRowHtml(r)).join('');
+    } else {
+      const treeRoot = MGG.buildRepoTree(filtered, viewMode);
+
+      const renderRepoTreeNodeHtml = (node) => {
+        let html = '';
+
+        for (const folder of node.sortedFolders) {
+          const isCollapsed = !hasSearch && state.collapsedRepoFolders.has(folder.key);
+          const count = folder.allRepos.length;
+          const kindIcon =
+            folder.kind === 'group'
+              ? '🏷'
+              : folder.kind === 'ungrouped'
+                ? '📂'
+                : folder.kind === 'owner'
+                  ? '👤'
+                  : '📁';
+          const favMark = folder.hasFavorite ? '<span class="mgg-repo-tree-fav" title="Contiene favoritos">★</span>' : '';
+          const activeCls = folder.hasActive ? 'mgg-repo-tree-has-active' : '';
+          const kindCls = `mgg-repo-folder-${folder.kind}`;
+
+          html += `
+            <div class="mgg-repo-tree-folder">
+              <div
+                class="mgg-repo-tree-folder-row ${activeCls} ${kindCls}"
+                tabindex="0"
+                data-repo-folder="${MGG.escapeHtml(folder.key)}"
+                title="${MGG.escapeHtml(folder.name)} (${count} repositorio${count === 1 ? '' : 's'}) — Clic o Enter para expandir/colapsar"
+              >
+                <span class="mgg-repo-tree-toggle">${isCollapsed ? '▸' : '▾'}</span>
+                <span class="mgg-repo-tree-icon">${kindIcon}</span>
+                <span class="mgg-repo-tree-name">${MGG.escapeHtml(folder.name)}</span>
+                ${favMark}
+                <span class="mgg-repo-tree-count">${count}</span>
+              </div>
+              <div class="mgg-repo-tree-children ${isCollapsed ? 'mgg-collapsed' : ''}">
+                ${renderRepoTreeNodeHtml(folder)}
+              </div>
+            </div>
+          `;
+        }
+
+        for (const item of node.repos) {
+          html += renderRepoRowHtml(item.repo, {
+            leafLabel: item.leafName,
+            showFullSublabel: item.showFullSublabel
+          });
+        }
+
+        return html;
+      };
+
+      listEl.innerHTML = renderRepoTreeNodeHtml(treeRoot);
+    }
+
+    const toggleRepoFolder = (folderKey, refocus = false) => {
+      if (!folderKey) return;
+      if (state.collapsedRepoFolders.has(folderKey)) {
+        state.collapsedRepoFolders.delete(folderKey);
+      } else {
+        state.collapsedRepoFolders.add(folderKey);
+      }
+      MGG.saveRepoUiPrefs();
+      renderRepoManagerList(root);
+      if (refocus) {
+        listEl
+          .querySelector(`.mgg-repo-tree-folder-row[data-repo-folder="${CSS.escape(folderKey)}"]`)
+          ?.focus({ preventScroll: true });
+      }
+    };
+
+    listEl.querySelectorAll('.mgg-repo-tree-folder-row').forEach((folderRow) => {
+      folderRow.addEventListener('click', () => {
+        toggleRepoFolder(folderRow.getAttribute('data-repo-folder'), false);
+      });
+    });
+
+    // Navegación con flechas ↑/↓/←/→ y Enter por carpetas y repos del árbol/lista
+    const getVisibleNavRows = () =>
+      Array.from(listEl.querySelectorAll('.mgg-repo-tree-folder-row, .mgg-repo-row')).filter(
+        (el) => el.offsetParent !== null
+      );
+
+    getVisibleNavRows().forEach((row) => {
+      row.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        const rows = getVisibleNavRows();
+        const rIdx = rows.indexOf(row);
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          rows[Math.min(rows.length - 1, rIdx + 1)]?.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          rows[Math.max(0, rIdx - 1)]?.focus();
+        } else if (row.classList.contains('mgg-repo-tree-folder-row')) {
+          const folderKey = row.getAttribute('data-repo-folder');
+          const isCollapsed = state.collapsedRepoFolders.has(folderKey);
+          if (e.key === 'ArrowRight' && isCollapsed) {
+            e.preventDefault();
+            toggleRepoFolder(folderKey, true);
+          } else if (e.key === 'ArrowLeft' && !isCollapsed) {
+            e.preventDefault();
+            toggleRepoFolder(folderKey, true);
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleRepoFolder(folderKey, true);
+          }
+        } else if (row.classList.contains('mgg-repo-row') && e.key === 'Enter' && e.target === row) {
+          e.preventDefault();
+          const name = row.getAttribute('data-row-repo');
+          const parsed = MGG.parseRepoInput(name);
+          if (parsed) {
+            if (!MGG.dialogs.requestCloseDialog()) return;
+            callbacks.switchToRepo(parsed);
+          }
+        }
+      });
+    });
 
     listEl.querySelectorAll('.mgg-repo-fav-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const name = btn.getAttribute('data-fav-repo');
         MGG.toggleRepoFavorite(name);
         renderRepoSwitcher();
-        renderRepoManagerList();
+        renderRepoManagerList(root);
       });
     });
 
@@ -166,22 +337,63 @@
       el.addEventListener('click', () => {
         const name = el.getAttribute('data-repo') || el.getAttribute('data-switch-repo');
         const parsed = MGG.parseRepoInput(name);
-        if (parsed) callbacks.switchToRepo(parsed);
+        if (parsed) {
+          if (!MGG.dialogs.requestCloseDialog()) return;
+          callbacks.switchToRepo(parsed);
+        }
       });
     });
 
+    // Edición inline de grupo personalizado (soporta jerarquías con /, ej. Trabajo/SISCOB)
     listEl.querySelectorAll('.mgg-repo-edit-grp').forEach((btn) => {
       btn.addEventListener('click', () => {
         const name = btn.getAttribute('data-grp-repo');
+        const row = btn.closest('.mgg-repo-row');
+        if (!row || row.querySelector('.mgg-inline-grp-editor')) return;
+
         const curr = state.savedRepos.find((r) => r.fullName.toLowerCase() === name.toLowerCase());
-        const nextGrp = window.prompt(
-          `Grupo / categoría para ${name} (déjalo vacío para quitar grupo):`,
-          curr?.group || ''
-        );
-        if (nextGrp === null) return;
-        MGG.setRepoGroup(name, nextGrp);
-        renderRepoSwitcher();
-        renderRepoManagerList();
+        const editor = document.createElement('div');
+        editor.className = 'mgg-inline-grp-editor';
+        editor.innerHTML = `
+          <input type="text" class="mgg-input mgg-inline-grp-input" value="${MGG.escapeHtml(
+            curr?.group || ''
+          )}" placeholder="Grupo o ruta (ej. Trabajo/SISCOB — vacío = sin grupo)" />
+          <button type="button" class="mgg-btn mgg-btn-sm mgg-inline-grp-save">Guardar</button>
+          <button type="button" class="mgg-btn mgg-btn-sm mgg-btn-close mgg-inline-grp-cancel">✕</button>
+        `;
+        row.appendChild(editor);
+
+        const inp = editor.querySelector('.mgg-inline-grp-input');
+        const saveBtn = editor.querySelector('.mgg-inline-grp-save');
+        const cancelBtn = editor.querySelector('.mgg-inline-grp-cancel');
+
+        MGG.dialogs.markDialogDirty(true);
+        inp.focus();
+        inp.select();
+
+        const commitGroup = () => {
+          MGG.setRepoGroup(name, inp.value);
+          MGG.dialogs.markDialogDirty(false);
+          renderRepoSwitcher();
+          renderRepoManagerList(root);
+        };
+        const cancelGroup = () => {
+          editor.remove();
+          MGG.dialogs.markDialogDirty(false);
+        };
+
+        saveBtn.addEventListener('click', commitGroup);
+        cancelBtn.addEventListener('click', cancelGroup);
+        inp.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            commitGroup();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            cancelGroup();
+          }
+        });
       });
     });
 
@@ -190,23 +402,24 @@
         const name = btn.getAttribute('data-del-repo');
         MGG.removeSavedRepo(name);
         renderRepoSwitcher();
-        renderRepoManagerList();
+        renderRepoManagerList(root);
         callbacks.setStatus(`Repositorio "${name}" eliminado de la lista.`);
       });
     });
   }
 
-  function addRepoFromForm() {
-    const repoInput = ui.overlay?.querySelector('#mgg-add-repo-input');
-    const groupInput = ui.overlay?.querySelector('#mgg-add-repo-group');
-    if (!repoInput) return;
+  function addRepoFromForm(rootEl = null) {
+    const root = getPopupOrOverlayRoot(rootEl);
+    const repoInput = root?.querySelector('#mgg-add-repo-input');
+    const groupInput = root?.querySelector('#mgg-add-repo-group');
+    if (!repoInput) return false;
 
     const parsed = MGG.parseRepoInput(repoInput.value);
     if (!parsed) {
       callbacks.setStatus(
         'Formato inválido. Usa "owner/repo" o pega una URL válida de GitHub.'
       );
-      return;
+      return false;
     }
 
     const group = groupInput?.value?.trim() || '';
@@ -215,27 +428,29 @@
     if (groupInput) groupInput.value = '';
 
     renderRepoSwitcher();
-    renderRepoManagerList();
+    renderRepoManagerList(root);
     callbacks.setStatus(`Repositorio "${parsed.fullName}" agregado a tu lista.`);
+    return true;
   }
 
   // =====================================================================
   // 2. GESTOR MULTI-PAT Y CUOTAS
   // =====================================================================
 
-  function addNewToken() {
-    const aliasInput = ui.overlay?.querySelector('#mgg-new-token-alias');
-    const valueInput = ui.overlay?.querySelector('#mgg-new-token-value');
+  function addNewToken(rootEl = null) {
+    const root = getPopupOrOverlayRoot(rootEl);
+    const aliasInput = root?.querySelector('#mgg-new-token-alias');
+    const valueInput = root?.querySelector('#mgg-new-token-value');
     const cleanVal = MGG.sanitizeToken(valueInput?.value);
 
     if (!cleanVal) {
       callbacks.setStatus('Pega un token válido antes de agregar.');
-      return;
+      return false;
     }
 
     if (state.tokens.some((t) => t.value === cleanVal)) {
       callbacks.setStatus('Ese PAT ya se encuentra en tu lista.');
-      return;
+      return false;
     }
 
     const label = aliasInput?.value?.trim() || `PAT #${state.tokens.length + 1}`;
@@ -266,12 +481,15 @@
 
     MGG.saveGlobalTokens();
     callbacks.updateControlsUI();
+    renderTokenList(root);
     callbacks.setStatus(`PAT "${label}" agregado. Recargando datos...`);
     callbacks.loadRepoData();
+    return true;
   }
 
-  function renderTokenList() {
-    const listEl = ui.overlay?.querySelector('#mgg-token-list');
+  function renderTokenList(rootEl = null) {
+    const root = getPopupOrOverlayRoot(rootEl);
+    const listEl = root?.querySelector('#mgg-token-list');
     if (!listEl) return;
 
     if (state.tokens.length === 0) {
@@ -314,7 +532,7 @@
           : `<button type="button" class="mgg-btn mgg-btn-sm mgg-use-tok" data-idx="${idx}">Usar</button>`;
 
         return `
-          <div class="mgg-token-row ${isActive ? 'mgg-token-active' : ''}">
+          <div class="mgg-token-row ${isActive ? 'mgg-token-active' : ''}" tabindex="0" data-tok-idx="${idx}">
             <div class="mgg-token-info">
               <span class="mgg-token-alias">${MGG.escapeHtml(tok.label)}</span>
               <span class="mgg-token-mask">${MGG.escapeHtml(MGG.maskToken(tok.value))}</span>
@@ -330,6 +548,21 @@
       })
       .join('');
 
+    const tokRows = Array.from(listEl.querySelectorAll('.mgg-token-row'));
+    tokRows.forEach((row, rIdx) => {
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          tokRows[Math.min(tokRows.length - 1, rIdx + 1)]?.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          tokRows[Math.max(0, rIdx - 1)]?.focus();
+        } else if (e.key === 'Enter' && e.target === row) {
+          row.querySelector('.mgg-use-tok')?.click();
+        }
+      });
+    });
+
     listEl.querySelectorAll('.mgg-use-tok').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-idx'));
@@ -339,6 +572,7 @@
           if (state.tokens[idx].status === 'saml') state.tokens[idx].status = 'unknown';
           MGG.saveGlobalTokens();
           callbacks.updateControlsUI();
+          renderTokenList(root);
           callbacks.setStatus(`Cambiado manualmente a ${state.tokens[idx].label}. Recargando...`);
           callbacks.loadRepoData();
         }
@@ -355,6 +589,7 @@
         }
         MGG.saveGlobalTokens();
         callbacks.updateControlsUI();
+        renderTokenList(root);
         callbacks.setStatus(`PAT "${removed.label}" eliminado.`);
       });
     });
@@ -470,7 +705,7 @@
       .map((t) => {
         const shortSha = t.sha ? t.sha.slice(0, 7) : '';
         return `
-          <div class="mgg-tag-item" data-mgg-ctx="1" data-tag-sha="${MGG.escapeHtml(
+          <div class="mgg-tag-item" tabindex="0" data-mgg-ctx="1" data-tag-sha="${MGG.escapeHtml(
             t.sha
           )}" data-tag-name="${MGG.escapeHtml(t.name)}" title="Tag: ${MGG.escapeHtml(
           t.name
@@ -508,6 +743,29 @@
 
       item.addEventListener('contextmenu', (e) => {
         callbacks.openTagContextMenu(e, name, sha);
+      });
+
+      item.addEventListener('keydown', (e) => {
+        const allItems = Array.from(listEl.querySelectorAll('.mgg-tag-item'));
+        const curIdx = allItems.indexOf(item);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          allItems[Math.min(allItems.length - 1, curIdx + 1)]?.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          allItems[Math.max(0, curIdx - 1)]?.focus();
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          item.click();
+        } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const rect = item.getBoundingClientRect();
+          callbacks.openTagContextMenu(
+            { preventDefault() {}, stopPropagation() {}, clientX: rect.left + 40, clientY: rect.bottom },
+            name,
+            sha
+          );
+        }
       });
     });
 
@@ -558,7 +816,7 @@
       return `
         <label class="mgg-branch-item ${
           isChecked ? 'mgg-selected' : ''
-        }" data-mgg-ctx="1" data-branch-row="${MGG.escapeHtml(
+        }" data-mgg-ctx="1" tabindex="0" data-branch-row="${MGG.escapeHtml(
         branch.name
       )}" title="${MGG.escapeHtml(branch.name)} (Clic derecho para opciones)">
           <input type="checkbox" class="mgg-branch-chk" data-branch="${MGG.escapeHtml(
@@ -585,7 +843,7 @@
 
         html += `
           <div class="mgg-tree-folder">
-            <div class="mgg-tree-folder-row" title="${MGG.escapeHtml(
+            <div class="mgg-tree-folder-row" tabindex="0" data-folder-row="${MGG.escapeHtml(folder.fullPrefix)}" title="${MGG.escapeHtml(
               folder.fullPrefix
             )} (${selectedCount}/${total})">
               <button type="button" class="mgg-tree-toggle" data-folder="${MGG.escapeHtml(
@@ -664,6 +922,58 @@
         callbacks.openBranchContextMenu(e, branchName);
       });
     });
+
+    // Navegación con flechas y Enter/Espacio en el árbol de ramas
+    const visibleTreeRows = () =>
+      Array.from(listEl.querySelectorAll('.mgg-tree-folder-row, .mgg-branch-item')).filter(
+        (el) => el.offsetParent !== null
+      );
+
+    visibleTreeRows().forEach((rowEl) => {
+      rowEl.addEventListener('keydown', (e) => {
+        const rows = visibleTreeRows();
+        const curIdx = rows.indexOf(rowEl);
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          rows[Math.min(rows.length - 1, curIdx + 1)]?.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          rows[Math.max(0, curIdx - 1)]?.focus();
+        } else if (rowEl.classList.contains('mgg-tree-folder-row')) {
+          const prefix = rowEl.getAttribute('data-folder-row');
+          if (e.key === 'ArrowRight' && state.collapsedFolders.has(prefix)) {
+            e.preventDefault();
+            toggleFolder(prefix);
+            listEl.querySelector(`.mgg-tree-folder-row[data-folder-row="${CSS.escape(prefix)}"]`)?.focus();
+          } else if (e.key === 'ArrowLeft' && !state.collapsedFolders.has(prefix)) {
+            e.preventDefault();
+            toggleFolder(prefix);
+            listEl.querySelector(`.mgg-tree-folder-row[data-folder-row="${CSS.escape(prefix)}"]`)?.focus();
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            toggleFolder(prefix);
+            listEl.querySelector(`.mgg-tree-folder-row[data-folder-row="${CSS.escape(prefix)}"]`)?.focus();
+          } else if (e.key === ' ' && e.target === rowEl) {
+            e.preventDefault();
+            rowEl.querySelector('.mgg-folder-chk')?.click();
+          }
+        } else if (rowEl.classList.contains('mgg-branch-item')) {
+          const branchName = rowEl.getAttribute('data-branch-row');
+          if ((e.key === 'Enter' || e.key === ' ') && e.target === rowEl) {
+            e.preventDefault();
+            rowEl.querySelector('.mgg-branch-chk')?.click();
+          } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault();
+            const rect = rowEl.getBoundingClientRect();
+            callbacks.openBranchContextMenu(
+              { preventDefault() {}, stopPropagation() {}, clientX: rect.left + 40, clientY: rect.bottom },
+              branchName
+            );
+          }
+        }
+      });
+    });
   }
 
   // =====================================================================
@@ -715,47 +1025,6 @@
       });
     }
 
-    const drawer = ui.overlay?.querySelector('#mgg-token-drawer');
-    const drawerHandle = ui.overlay?.querySelector('#mgg-drawer-resizer');
-    if (drawer && drawerHandle) {
-      if (state.tokenDrawerHeight) drawer.style.height = `${state.tokenDrawerHeight}px`;
-      MGG.dialogs.bindResizer({
-        handle: drawerHandle,
-        axis: 'y',
-        getStartValue: () => drawer.getBoundingClientRect().height,
-        applyValue: (val) => {
-          const maxH = Math.round(window.innerHeight * 0.55);
-          const nextH = Math.min(maxH, Math.max(110, Math.round(val)));
-          state.tokenDrawerHeight = nextH;
-          drawer.style.height = `${nextH}px`;
-        },
-        resetValue: () => {
-          state.tokenDrawerHeight = null;
-          drawer.style.height = '';
-        }
-      });
-    }
-
-    const repoDrawer = ui.overlay?.querySelector('#mgg-repo-drawer');
-    const repoDrawerHandle = ui.overlay?.querySelector('#mgg-repo-drawer-resizer');
-    if (repoDrawer && repoDrawerHandle) {
-      if (state.repoDrawerHeight) repoDrawer.style.height = `${state.repoDrawerHeight}px`;
-      MGG.dialogs.bindResizer({
-        handle: repoDrawerHandle,
-        axis: 'y',
-        getStartValue: () => repoDrawer.getBoundingClientRect().height,
-        applyValue: (val) => {
-          const maxH = Math.round(window.innerHeight * 0.62);
-          const nextH = Math.min(maxH, Math.max(150, Math.round(val)));
-          state.repoDrawerHeight = nextH;
-          repoDrawer.style.height = `${nextH}px`;
-        },
-        resetValue: () => {
-          state.repoDrawerHeight = null;
-          repoDrawer.style.height = '';
-        }
-      });
-    }
   }
 
   function bindDetailPanelResizers(panel) {
@@ -861,7 +1130,7 @@
             : '';
 
         return `
-          <div class="mgg-exp-file-item ${
+          <div tabindex="0" class="mgg-exp-file-item ${
             isActive ? 'mgg-file-active' : ''
           }" data-mgg-ctx="1" data-inline-file-idx="${idx}" title="${MGG.escapeHtml(
           file.filename
@@ -891,6 +1160,33 @@
         detailState.selectedFileIdx = idx;
         renderInlineFilesList(panel);
         renderInlineFileDiff(panel);
+        panel.querySelector(`[data-inline-file-idx="${idx}"]`)?.focus({ preventScroll: true });
+      });
+
+      row.addEventListener('keydown', (e) => {
+        const rows = Array.from(listEl.querySelectorAll('[data-inline-file-idx]'));
+        const pos = rows.indexOf(row);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const nextPos =
+            e.key === 'ArrowDown'
+              ? Math.min(rows.length - 1, pos + 1)
+              : Math.max(0, pos - 1);
+          const nextIdx = Number(rows[nextPos]?.getAttribute('data-inline-file-idx'));
+          if (!Number.isNaN(nextIdx)) {
+            detailState.selectedFileIdx = nextIdx;
+            renderInlineFilesList(panel);
+            renderInlineFileDiff(panel);
+            const focused = panel.querySelector(`[data-inline-file-idx="${nextIdx}"]`);
+            focused?.focus({ preventScroll: true });
+            focused?.scrollIntoView({ block: 'nearest' });
+          }
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const file = detailState.files[idx];
+          const primaryCommit = file?.entries?.[0]?.commit || detailState.commits[0];
+          if (file && primaryCommit) MGG.explorer.openForCommit(primaryCommit, file.filename);
+        }
       });
 
       row.addEventListener('dblclick', () => {
@@ -1092,9 +1388,49 @@
       const suggestedHeadBranch =
         commit.headBranches?.[0] || Array.from(commit.branches || [])[0] || '';
 
+      const revRel = MGG.getRevertRelationForSha(commit.sha);
+      const revertRelHtmlParts = [];
+      if (revRel.reverts) {
+        const tSha = revRel.reverts.targetSha;
+        const lbl = tSha
+          ? `🎯 Revierte a ${tSha.slice(0, 7)}`
+          : revRel.reverts.rawSha
+            ? `🎯 Revierte a ${revRel.reverts.rawSha.slice(0, 7)}`
+            : revRel.reverts.prNum
+              ? `🎯 Revierte PR #${revRel.reverts.prNum}`
+              : '↺ Commit de Revert';
+        revertRelHtmlParts.push(
+          `<button type="button" class="mgg-revert-tag mgg-detail-revert-jump" data-jump-sha="${MGG.escapeHtml(
+            tSha || ''
+          )}" data-raw-sha="${MGG.escapeHtml(revRel.reverts.rawSha || '')}" data-pr-num="${
+            revRel.reverts.prNum || ''
+          }" title="Ir al commit original revertido">${MGG.escapeHtml(lbl)}</button>`
+        );
+      }
+      for (const rSha of revRel.revertedBy) {
+        revertRelHtmlParts.push(
+          `<button type="button" class="mgg-reverted-tag mgg-detail-revert-jump" data-jump-sha="${MGG.escapeHtml(
+            rSha
+          )}" title="Ir al commit que hizo el Revert">⚠ Revertido por ${MGG.escapeHtml(
+            rSha.slice(0, 7)
+          )}</button>`
+        );
+      }
+      if (revRel.recentRevert && revRel.revertedBy.length === 0) {
+        revertRelHtmlParts.push(
+          `<a href="${MGG.escapeHtml(
+            revRel.recentRevert.url || '#'
+          )}" target="_blank" rel="noopener noreferrer" class="mgg-reverted-tag" title="PR de Revert iniciado en esta sesión">↺ Revert PR #${
+            revRel.recentRevert.prNum || ''
+          } iniciado ↗</a>`
+        );
+      }
+      const revertRelHtml = revertRelHtmlParts.join('');
+
       topMetaHtml = `
         <span class="mgg-detail-sha">${MGG.escapeHtml(commit.shortSha)}</span>
         ${tagsHtml}
+        ${revertRelHtml}
         <span style="color:#65b878;">Padres (${commit.parents.length}): ${MGG.escapeHtml(
         parentsText
       )}</span>
@@ -1196,6 +1532,24 @@
 
     panel.classList.add('mgg-visible');
     bindDetailPanelResizers(panel);
+
+    panel.querySelectorAll('.mgg-detail-revert-jump').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tSha = btn.getAttribute('data-jump-sha');
+        const rawSha = btn.getAttribute('data-raw-sha');
+        const pNum = Number(btn.getAttribute('data-pr-num'));
+        if (tSha && callbacks.selectAndScrollToSha(tSha)) return;
+        if (rawSha) {
+          MGG.explorer.openForCommit(rawSha);
+        } else if (pNum > 0 && state.repo) {
+          window.open(
+            `https://github.com/${state.repo.owner}/${state.repo.repo}/pull/${pNum}`,
+            '_blank',
+            'noopener,noreferrer'
+          );
+        }
+      });
+    });
 
     panel.querySelectorAll('.mgg-tag-pill[data-pill-tag]').forEach((pill) => {
       pill.addEventListener('contextmenu', (e) => {
@@ -1351,6 +1705,7 @@
   MGG.panels = {
     renderRepoSwitcher,
     renderRepoManagerList,
+    setAllRepoFoldersCollapsed,
     addRepoFromForm,
     addNewToken,
     renderTokenList,

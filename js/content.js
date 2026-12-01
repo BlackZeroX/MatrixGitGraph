@@ -26,7 +26,7 @@
         <div id="mgg-modal" role="dialog" aria-modal="true" aria-label="Matrix Git Graph">
           <div class="mgg-header">
             <div class="mgg-title">
-              <span>>_ MATRIX // GIT GRAPH v2.5</span>
+              <span>>_ MATRIX // GIT GRAPH v2.6</span>
               <div class="mgg-repo-switcher" title="Cambiar entre repositorios visitados o guardados">
                 <select id="mgg-repo-select" class="mgg-repo-select" aria-label="Seleccionar repositorio"></select>
                 <button type="button" id="mgg-repo-quick-del" class="mgg-repo-quick-del" title="Eliminar repositorio actual de la lista">✕</button>
@@ -34,127 +34,14 @@
               <span class="mgg-author-sign">by Ortega Avila, Miguel Angel</span>
             </div>
             <div class="mgg-controls">
-              <label class="mgg-toggle-label" title="Oculta prefijos como feature/ en los encabezados de columna">
-                <input type="checkbox" id="mgg-short-headers-chk" checked />
-                <span>Headers cortos</span>
-              </label>
-              <label class="mgg-toggle-label" title="Muestra u oculta las etiquetas de Tags sobre los commits">
-                <input type="checkbox" id="mgg-show-tags-chk" checked />
-                <span>Tags</span>
-              </label>
-              <select id="mgg-arrows-select" class="mgg-select" title="Flechas del flujo de integraciones">
-                <option value="all">Flechas: Todas</option>
-                <option value="integrations">Flechas: Integraciones</option>
-                <option value="none">Flechas: Ocultas</option>
-              </select>
-              <select id="mgg-layout-select" class="mgg-select" title="Estilo del grafo">
-                <option value="columns">Vista: Columnas</option>
-                <option value="sourcetree">Vista: SourceTree</option>
-              </select>
-              <select id="mgg-mode-select" class="mgg-select" title="Modo de conexión">
-                <option value="auto">Modo: AUTO (SAML)</option>
-                <option value="web">Modo: Sesión Web (SAML)</option>
-                <option value="api">Modo: Solo API (PATs)</option>
-              </select>
-              <select id="mgg-limit-select" class="mgg-select" title="Commits por rama">
-                <option value="50">50 commits/rama</option>
-                <option value="100" selected>100 commits/rama</option>
-                <option value="200">200 commits/rama</option>
-                <option value="500">500 commits/rama</option>
-              </select>
-              <button type="button" id="mgg-load-more-btn" class="mgg-btn" title="Aumentar profundidad de commits">+50</button>
-              <button type="button" id="mgg-create-pr-header-btn" class="mgg-btn mgg-btn-cyan" title="Crear un nuevo Pull Request entre ramas">🔀 Crear PR</button>
-              <button type="button" id="mgg-repos-toggle" class="mgg-btn" title="Gestionar, buscar y organizar repositorios">📚 Repos (0)</button>
-              <button type="button" id="mgg-tokens-toggle" class="mgg-btn">🔑 PATs (0)</button>
-              <button type="button" id="mgg-refresh-btn" class="mgg-btn">↻ Recargar</button>
+              <button type="button" id="mgg-menu-view-btn" class="mgg-btn" aria-haspopup="menu" aria-expanded="false" title="Opciones de vista, flechas, headers y tags">👁 Vista ▾</button>
+              <button type="button" id="mgg-menu-data-btn" class="mgg-btn" aria-haspopup="menu" aria-expanded="false" title="Modo de conexión y profundidad de commits por rama">⚙ AUTO · 100 ▾</button>
+              <button type="button" id="mgg-create-pr-header-btn" class="mgg-btn mgg-btn-cyan" title="Crear Pull Request (clic derecho: accesos rápidos)">🔀 Crear PR</button>
+              <button type="button" id="mgg-repos-toggle" class="mgg-btn" title="Abrir gestor de repositorios en Popup (clic derecho: cambio rápido)">📚 Repos (0)</button>
+              <button type="button" id="mgg-tokens-toggle" class="mgg-btn" title="Abrir gestor de PATs en Popup (clic derecho: cambio rápido)">🔑 PATs (0)</button>
+              <button type="button" id="mgg-refresh-btn" class="mgg-btn" title="Recargar repositorio y limpiar caché">↻</button>
               <button type="button" id="mgg-close-btn" class="mgg-btn mgg-btn-close">✕ Cerrar</button>
             </div>
-          </div>
-
-          <!-- Gestor de Repositorios (Desplegable + Redimensionable) -->
-          <div id="mgg-repo-drawer" class="mgg-repo-drawer">
-            <div class="mgg-repo-drawer-top">
-              <span class="mgg-repo-drawer-title">GESTOR DE REPOSITORIOS VISITADOS Y GUARDADOS</span>
-              <span id="mgg-repo-drawer-count" style="font-size:11px; color:#00f0ff;">0 repositorios</span>
-            </div>
-
-            <div class="mgg-repo-add-form">
-              <input
-                type="text"
-                id="mgg-add-repo-input"
-                class="mgg-input"
-                placeholder="Agregar repo: owner/repo o URL de GitHub..."
-                style="flex: 1; min-width: 240px;"
-              />
-              <input
-                type="text"
-                id="mgg-add-repo-group"
-                class="mgg-input"
-                placeholder="Grupo opcional (ej. Trabajo, Personal)"
-                style="width: 210px;"
-              />
-              <button type="button" id="mgg-add-repo-btn" class="mgg-btn">+ Agregar Repo</button>
-            </div>
-
-            <div class="mgg-repo-toolbar">
-              <input
-                type="text"
-                id="mgg-repo-search"
-                class="mgg-input"
-                placeholder="Buscar por nombre o grupo..."
-                style="flex: 1; min-width: 200px;"
-              />
-              <select id="mgg-repo-group-filter" class="mgg-select" title="Filtrar por grupo o favoritos">
-                <option value="all">Filtro: Todos</option>
-                <option value="favorites">Filtro: ★ Favoritos</option>
-                <option value="ungrouped">Filtro: Sin grupo</option>
-              </select>
-              <select id="mgg-repo-sort" class="mgg-select" title="Ordenar repositorios">
-                <option value="recent_desc">Orden: Recientes ↓</option>
-                <option value="fav_first">Orden: Favoritos primero</option>
-                <option value="alpha_asc">Orden: Alfabético (A → Z)</option>
-                <option value="alpha_desc">Orden: Alfabético (Z → A)</option>
-              </select>
-            </div>
-
-            <div id="mgg-repo-list" class="mgg-repo-list"></div>
-            <div class="mgg-repo-drawer-resizer" id="mgg-repo-drawer-resizer" title="Arrastra para redimensionar gestor de repos (doble clic restablece)"></div>
-          </div>
-
-          <!-- Pool de Tokens PAT -->
-          <div id="mgg-token-drawer" class="mgg-token-drawer">
-            <div class="mgg-token-drawer-top">
-              <span class="mgg-token-drawer-title">POOL DE TOKENS GITHUB (PAT) + SOPORTE SAML SSO</span>
-              <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-                <label class="mgg-toggle-label">
-                  <input type="checkbox" id="mgg-auto-rotate-chk" checked />
-                  <span>Auto-rotar al agotar API (403/429) o error SAML</span>
-                </label>
-                <button type="button" id="mgg-check-limits-btn" class="mgg-btn mgg-btn-sm">⚡ Verificar cuotas</button>
-                <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer" class="mgg-btn mgg-btn-sm mgg-btn-sso">Configurar SSO en GitHub ↗</a>
-              </div>
-            </div>
-
-            <div class="mgg-token-form">
-              <input
-                type="text"
-                id="mgg-new-token-alias"
-                class="mgg-input"
-                placeholder="Alias (ej. Personal, Trabajo)"
-                style="width: 190px;"
-              />
-              <input
-                type="password"
-                id="mgg-new-token-value"
-                class="mgg-input"
-                placeholder="Pega aquí tu GitHub PAT (ghp_... / github_pat_...)"
-                style="flex: 1; min-width: 260px;"
-              />
-              <button type="button" id="mgg-add-token-btn" class="mgg-btn">+ Agregar PAT</button>
-            </div>
-
-            <div id="mgg-token-list" class="mgg-token-list"></div>
-            <div class="mgg-drawer-resizer" id="mgg-drawer-resizer" title="Arrastra para redimensionar panel de PATs (doble clic restablece)"></div>
           </div>
 
           <div class="mgg-body">
@@ -242,16 +129,12 @@
   }
 
   function syncLimitSelectUI() {
-    const sel = ui.overlay?.querySelector('#mgg-limit-select');
-    if (!sel) return;
-    const valStr = String(state.commitsPerBranch);
-    if (!Array.from(sel.options).some((o) => o.value === valStr)) {
-      const opt = document.createElement('option');
-      opt.value = valStr;
-      opt.textContent = `${valStr} commits/rama`;
-      sel.appendChild(opt);
+    const dataBtn = ui.overlay?.querySelector('#mgg-menu-data-btn');
+    if (dataBtn) {
+      const modeTag =
+        state.connectionMode === 'web' ? 'WEB' : state.connectionMode === 'api' ? 'API' : 'AUTO';
+      dataBtn.textContent = `⚙ ${modeTag} · ${state.commitsPerBranch} ▾`;
     }
-    sel.value = valStr;
   }
 
   function updateRateDisplay() {
@@ -303,29 +186,12 @@
     if (!ui.overlay) return;
     const toggleBtn = ui.overlay.querySelector('#mgg-tokens-toggle');
     if (toggleBtn) toggleBtn.textContent = `🔑 PATs (${state.tokens.length})`;
-    const rotateChk = ui.overlay.querySelector('#mgg-auto-rotate-chk');
-    if (rotateChk) rotateChk.checked = state.autoRotate;
-    const modeSelect = ui.overlay.querySelector('#mgg-mode-select');
-    if (modeSelect) modeSelect.value = state.connectionMode;
-    const layoutSelect = ui.overlay.querySelector('#mgg-layout-select');
-    if (layoutSelect) layoutSelect.value = state.graphLayout;
-    const arrowSelect = ui.overlay.querySelector('#mgg-arrows-select');
-    if (arrowSelect) arrowSelect.value = state.arrowMode;
     const sortSelect = ui.overlay.querySelector('#mgg-branch-sort');
     if (sortSelect) sortSelect.value = state.branchSort;
-    const shortChk = ui.overlay.querySelector('#mgg-short-headers-chk');
-    if (shortChk) shortChk.checked = state.shortHeaders;
-    const tagsChk = ui.overlay.querySelector('#mgg-show-tags-chk');
-    if (tagsChk) tagsChk.checked = state.showTags;
     const sidebar = ui.overlay.querySelector('#mgg-sidebar');
     if (sidebar) sidebar.style.width = `${state.sidebarWidth}px`;
     const tagsSection = ui.overlay.querySelector('#mgg-tags-section');
     if (tagsSection) tagsSection.style.height = `${state.tagsHeight}px`;
-    const drawer = ui.overlay.querySelector('#mgg-token-drawer');
-    if (drawer) drawer.style.height = state.tokenDrawerHeight ? `${state.tokenDrawerHeight}px` : '';
-    const repoDrawer = ui.overlay.querySelector('#mgg-repo-drawer');
-    if (repoDrawer)
-      repoDrawer.style.height = state.repoDrawerHeight ? `${state.repoDrawerHeight}px` : '';
     const searchInput = ui.overlay.querySelector('#mgg-branch-search');
     if (searchInput && searchInput.value !== state.branchFilter) {
       searchInput.value = state.branchFilter;
@@ -362,7 +228,11 @@
       clearBtn.disabled = total === 0 && state.selectedShas.size === 0 && !state.activeSha;
   }
 
-  function applySelection(shasArr, activeSha, { pushHistory = true, scrollIntoView = false } = {}) {
+  function applySelection(
+    shasArr,
+    activeSha,
+    { pushHistory = true, scrollIntoView = false, scrollBlock = 'center', flash = true } = {}
+  ) {
     const validShas = (shasArr || []).filter((s) => state.commitMap.has(s));
     state.selectedShas = new Set(validShas);
 
@@ -389,10 +259,12 @@
       const graphScroll = ui.overlay?.querySelector('#mgg-graph-scroll');
       const row = graphScroll?.querySelector(`.mgg-commit-row[data-sha="${resolvedActive}"]`);
       if (row) {
-        row.classList.remove('mgg-row-flash');
-        void row.offsetWidth;
-        row.classList.add('mgg-row-flash');
-        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (flash) {
+          row.classList.remove('mgg-row-flash');
+          void row.offsetWidth;
+          row.classList.add('mgg-row-flash');
+        }
+        row.scrollIntoView({ behavior: scrollBlock === 'nearest' ? 'auto' : 'smooth', block: scrollBlock });
       }
     }
 
@@ -609,7 +481,73 @@
     const commitTags = MGG.getTagsForSha(commit.sha);
     const isInSelection = state.selectedShas.has(commit.sha);
 
+    const revRel = MGG.getRevertRelationForSha(commit.sha);
+    const revertJumpItems = [];
+
+    if (revRel.reverts) {
+      const targetSha = revRel.reverts.targetSha;
+      const targetCommit = targetSha ? state.commitMap.get(targetSha) : null;
+      const fallbackRef = revRel.reverts.rawSha
+        ? revRel.reverts.rawSha.slice(0, 7)
+        : revRel.reverts.prNum
+          ? `PR #${revRel.reverts.prNum}`
+          : 'original';
+      const targetHint = targetCommit?.subject
+        ? ` — ${targetCommit.subject.slice(0, 34)}`
+        : '';
+
+      revertJumpItems.push({
+        icon: '🎯',
+        label: targetSha
+          ? `Ir al commit revertido (${targetSha.slice(0, 7)}${targetHint})`
+          : `Ir al commit revertido (${fallbackRef} — abrir)`,
+        variant: 'warn',
+        onClick: () => {
+          if (targetSha && selectAndScrollToSha(targetSha)) {
+            setStatus(`Saltaste al commit original revertido (${targetSha.slice(0, 7)}).`);
+          } else if (revRel.reverts.rawSha) {
+            setStatus(`Commit ${revRel.reverts.rawSha.slice(0, 7)} fuera del rango cargado. Abriendo Explorador...`);
+            MGG.explorer.openForCommit(revRel.reverts.rawSha);
+          } else if (revRel.reverts.prNum && state.repo) {
+            window.open(
+              `https://github.com/${state.repo.owner}/${state.repo.repo}/pull/${revRel.reverts.prNum}`,
+              '_blank',
+              'noopener,noreferrer'
+            );
+          }
+        }
+      });
+    }
+
+    for (const revSha of revRel.revertedBy) {
+      const revCommit = state.commitMap.get(revSha);
+      const revHint = revCommit?.subject ? ` — ${revCommit.subject.slice(0, 30)}` : '';
+      revertJumpItems.push({
+        icon: '↺',
+        label: `Ir al commit de Revert (${revSha.slice(0, 7)}${revHint})`,
+        variant: 'warn',
+        onClick: () => {
+          if (selectAndScrollToSha(revSha)) {
+            setStatus(`Saltaste al commit de Revert (${revSha.slice(0, 7)}).`);
+          }
+        }
+      });
+    }
+
+    if (revRel.recentRevert && revRel.revertedBy.length === 0 && revRel.recentRevert.url) {
+      revertJumpItems.push({
+        icon: '↺',
+        label: `Abrir PR de Revert iniciado (#${revRel.recentRevert.prNum || ''}) ↗`,
+        variant: 'warn',
+        onClick: () => {
+          window.open(revRel.recentRevert.url, '_blank', 'noopener,noreferrer');
+        }
+      });
+    }
+
     const items = [
+      ...revertJumpItems,
+      revertJumpItems.length > 0 ? { separator: true } : null,
       {
         icon: '📂',
         label: 'Explorar archivos / Diff (pantalla completa)',
@@ -693,8 +631,280 @@
     );
   }
 
+  function openViewHeaderMenu(anchorEl, { forceOpen = false } = {}) {
+    MGG.dialogs.openAnchoredMenu(
+      anchorEl,
+      'Opciones de Vista',
+      [
+        { groupLabel: 'Estilo del Grafo' },
+        {
+          icon: '▥',
+          label: 'Vista: Columnas',
+          checked: state.graphLayout === 'columns',
+          onClick: () => {
+            state.graphLayout = 'columns';
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+          }
+        },
+        {
+          icon: '🌿',
+          label: 'Vista: SourceTree',
+          checked: state.graphLayout === 'sourcetree',
+          onClick: () => {
+            state.graphLayout = 'sourcetree';
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+          }
+        },
+        { separator: true },
+        { groupLabel: 'Flechas de Flujo' },
+        {
+          icon: '➔',
+          label: 'Flechas: Todas',
+          checked: state.arrowMode === 'all',
+          onClick: () => {
+            state.arrowMode = 'all';
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+          }
+        },
+        {
+          icon: '⤤',
+          label: 'Flechas: Solo integraciones',
+          checked: state.arrowMode === 'integrations',
+          onClick: () => {
+            state.arrowMode = 'integrations';
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+          }
+        },
+        {
+          icon: '⊘',
+          label: 'Flechas: Ocultas',
+          checked: state.arrowMode === 'none',
+          onClick: () => {
+            state.arrowMode = 'none';
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+          }
+        },
+        { separator: true },
+        { groupLabel: 'Etiquetas y Cabeceras' },
+        {
+          icon: '✂',
+          label: 'Headers cortos (sin prefijo)',
+          checked: state.shortHeaders,
+          keepOpen: true,
+          onClick: () => {
+            state.shortHeaders = !state.shortHeaders;
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+            openViewHeaderMenu(anchorEl, { forceOpen: true });
+          }
+        },
+        {
+          icon: '🏷',
+          label: 'Mostrar Tags sobre commits',
+          checked: state.showTags,
+          keepOpen: true,
+          onClick: () => {
+            state.showTags = !state.showTags;
+            MGG.saveCurrentRepoConfig();
+            MGG.graph.renderGraph();
+            openViewHeaderMenu(anchorEl, { forceOpen: true });
+          }
+        },
+        { separator: true },
+        {
+          icon: '↺',
+          label: 'Restablecer orden y anchos de columnas',
+          variant: 'warn',
+          onClick: () => {
+            state.customColumnOrder = [];
+            state.columnWidths = {};
+            state.metaColumnOrder = [...CONSTANTS.DEFAULT_META_ORDER];
+            state.metaWidths = { ...CONSTANTS.DEFAULT_META_WIDTHS };
+            state.sourceTreeGraphWidth = null;
+            MGG.saveCurrentRepoConfig();
+            recomputeColumnsAndRender();
+            setStatus('Orden y anchos de columnas restablecidos para este repositorio.');
+          }
+        }
+      ],
+      { forceOpen }
+    );
+  }
+
+  function openDataHeaderMenu(anchorEl) {
+    const setMode = (mode) => {
+      state.connectionMode = mode;
+      MGG.saveCurrentRepoConfig(true);
+      syncLimitSelectUI();
+      updateRateDisplay();
+      loadRepoData();
+    };
+    const setLimit = (limit) => {
+      state.commitsPerBranch = limit;
+      syncLimitSelectUI();
+      MGG.saveCurrentRepoConfig();
+      loadSelectedBranchesCommits();
+    };
+
+    MGG.dialogs.openAnchoredMenu(anchorEl, 'Conexión y Profundidad', [
+      { groupLabel: 'Modo de Conexión' },
+      {
+        icon: '⚡',
+        label: 'AUTO (API + Fallback Web SAML)',
+        checked: state.connectionMode === 'auto',
+        onClick: () => setMode('auto')
+      },
+      {
+        icon: '🌐',
+        label: 'Sesión Web (SAML SSO)',
+        checked: state.connectionMode === 'web',
+        onClick: () => setMode('web')
+      },
+      {
+        icon: '🔑',
+        label: 'Solo API (PATs)',
+        checked: state.connectionMode === 'api',
+        onClick: () => setMode('api')
+      },
+      { separator: true },
+      { groupLabel: 'Commits por Rama' },
+      ...[50, 100, 200, 500].map((n) => ({
+        icon: '📊',
+        label: `${n} commits / rama`,
+        checked: state.commitsPerBranch === n,
+        onClick: () => setLimit(n)
+      })),
+      {
+        icon: '➕',
+        label: `Cargar +50 más (actual: ${state.commitsPerBranch})`,
+        variant: 'cyan',
+        disabled: state.isLoading,
+        onClick: () => setLimit(Math.min(2000, state.commitsPerBranch + 50))
+      },
+      { separator: true },
+      {
+        icon: '↻',
+        label: 'Recargar repositorio y limpiar caché',
+        onClick: () => {
+          state.explorer.commitDiffCache.clear();
+          state.explorer.fileHistoryCache.clear();
+          loadRepoData();
+        }
+      }
+    ]);
+  }
+
+  function openReposQuickMenu(anchorEl) {
+    const quickRepos = [...state.savedRepos]
+      .sort(
+        (a, b) =>
+          Number(b.favorite) - Number(a.favorite) ||
+          (b.lastVisitedAt || 0) - (a.lastVisitedAt || 0)
+      )
+      .slice(0, 8)
+      .map((r) => ({
+        icon: r.favorite ? '★' : '📁',
+        label: r.group ? `${r.fullName} [${r.group}]` : r.fullName,
+        checked:
+          Boolean(state.repo?.fullName) &&
+          state.repo.fullName.toLowerCase() === r.fullName.toLowerCase(),
+        onClick: () => switchToRepo(r)
+      }));
+
+    MGG.dialogs.openAnchoredMenu(anchorEl, 'Repositorios rápidos', [
+      ...quickRepos,
+      quickRepos.length > 0 ? { separator: true } : null,
+      {
+        icon: '📚',
+        label: 'Abrir Gestor de Repositorios (Popup)...',
+        variant: 'cyan',
+        onClick: () => MGG.dialogs.openReposDialog()
+      }
+    ]);
+  }
+
+  function openTokensQuickMenu(anchorEl) {
+    const currentOwner = state.repo?.owner || '';
+    const tokenItems = state.tokens.map((tok, idx) => ({
+      icon: '🔑',
+      label: `${tok.label} (${MGG.maskToken(tok.value)})`,
+      checked: idx === state.activeTokenIndex,
+      onClick: () => {
+        state.activeTokenIndex = idx;
+        MGG.clearTokenSamlForOwner(tok, currentOwner);
+        if (tok.status === 'saml') tok.status = 'unknown';
+        MGG.saveGlobalTokens();
+        updateControlsUI();
+        setStatus(`Cambiado a PAT "${tok.label}". Recargando...`);
+        loadRepoData();
+      }
+    }));
+
+    MGG.dialogs.openAnchoredMenu(anchorEl, 'Pool de PATs', [
+      ...tokenItems,
+      tokenItems.length > 0 ? { separator: true } : null,
+      {
+        icon: '⚡',
+        label: 'Verificar cuotas de PATs',
+        disabled: state.tokens.length === 0,
+        onClick: () => MGG.github.checkAllTokensRateLimit()
+      },
+      {
+        icon: '🔑',
+        label: 'Abrir Gestor de PATs (Popup)...',
+        variant: 'cyan',
+        onClick: () => MGG.dialogs.openTokensDialog()
+      }
+    ]);
+  }
+
+  function openPrQuickMenu(anchorEl) {
+    const activeCommit = state.activeSha ? state.commitMap.get(state.activeSha) : null;
+    const suggestedHead =
+      activeCommit?.headBranches?.[0] ||
+      (activeCommit && Array.from(activeCommit.branches || [])[0]) ||
+      '';
+    const selectedBranches = MGG.getOrderedSelectedBranches().slice(0, 6);
+
+    MGG.dialogs.openAnchoredMenu(anchorEl, 'Pull Requests rápidos', [
+      {
+        icon: '🔀',
+        label: suggestedHead
+          ? `Crear PR desde "${suggestedHead}"...`
+          : 'Crear Pull Request...',
+        variant: 'cyan',
+        onClick: () => MGG.dialogs.openCreatePrDialog({ head: suggestedHead })
+      },
+      selectedBranches.length > 0 ? { separator: true } : null,
+      selectedBranches.length > 0 ? { groupLabel: 'Desde rama visible' } : null,
+      ...selectedBranches.map((bName) => ({
+        icon: '🌿',
+        label: `PR desde ${bName}`,
+        onClick: () => MGG.dialogs.openCreatePrDialog({ head: bName })
+      })),
+      state.repo ? { separator: true } : null,
+      state.repo
+        ? {
+            icon: '↗',
+            label: 'Ver Pull Requests en GitHub',
+            onClick: () =>
+              window.open(
+                `https://github.com/${state.repo.owner}/${state.repo.repo}/pulls`,
+                '_blank',
+                'noopener,noreferrer'
+              )
+          }
+        : null
+    ]);
+  }
+
   // =====================================================================
-  // 3. EVENTOS GLOBALES DEL MODAL Y CONTROLES
+  // 3. EVENTOS GLOBALES DEL MODAL, TECLADO (↑/↓/Tab) Y CONTROLES
   // =====================================================================
 
   function recomputeColumnsAndRender() {
@@ -714,7 +924,7 @@
         if (MGG.dialogs.isContextMenuOpen()) {
           MGG.dialogs.closeContextMenu();
         } else if (MGG.dialogs.isDialogOpen()) {
-          MGG.dialogs.closeDialog();
+          MGG.dialogs.requestCloseDialog();
         } else if (MGG.explorer.isOpen()) {
           MGG.explorer.close();
         } else if (ui.overlay && ui.overlay.classList.contains('mgg-open')) {
@@ -724,22 +934,155 @@
       }
 
       if (
-        ui.overlay &&
-        ui.overlay.classList.contains('mgg-open') &&
-        !MGG.explorer.isOpen() &&
-        !MGG.dialogs.isDialogOpen()
+        !ui.overlay ||
+        !ui.overlay.classList.contains('mgg-open') ||
+        MGG.explorer.isOpen() ||
+        MGG.dialogs.isDialogOpen() ||
+        MGG.dialogs.isContextMenuOpen()
       ) {
-        if (e.altKey && e.key === 'ArrowLeft') {
+        return;
+      }
+
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName;
+      const isTyping =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(activeEl?.isContentEditable);
+
+      // Focus trap con Tab / Shift+Tab dentro del modal principal
+      if (e.key === 'Tab') {
+        const modal = ui.overlay.querySelector('#mgg-modal');
+        if (modal) {
+          const focusables = Array.from(
+            modal.querySelectorAll(
+              'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]'
+            )
+          ).filter((el) => el.offsetParent !== null);
+
+          if (focusables.length > 0) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && (activeEl === first || !modal.contains(activeEl))) {
+              e.preventDefault();
+              last.focus();
+              return;
+            }
+            if (!e.shiftKey && (activeEl === last || !modal.contains(activeEl))) {
+              e.preventDefault();
+              first.focus();
+              return;
+            }
+          }
+        }
+        return;
+      }
+
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        navigateToHistoryIndex(state.navIndex - 1);
+        return;
+      }
+      if (e.altKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        navigateToHistoryIndex(state.navIndex + 1);
+        return;
+      }
+
+      // Navegación con flechas sobre filas de commits del grafo
+      const focusedRow = activeEl?.closest?.('.mgg-commit-row[data-sha]');
+      const isInOtherList = Boolean(
+        activeEl?.closest?.(
+          '#mgg-branch-list, #mgg-tags-list, #mgg-detail-files-list, #mgg-detail-panel'
+        )
+      );
+      const graphActive = Boolean(focusedRow || (!isTyping && !isInOtherList && state.activeSha));
+
+      if (!isTyping && graphActive && state.orderedCommits.length > 0) {
+        const currentSha = focusedRow?.getAttribute('data-sha') || state.activeSha;
+        const currIdx = state.orderedCommits.findIndex((c) => c.sha === currentSha);
+
+        if (
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'Home' ||
+          e.key === 'End'
+        ) {
           e.preventDefault();
-          navigateToHistoryIndex(state.navIndex - 1);
-        } else if (e.altKey && e.key === 'ArrowRight') {
-          e.preventDefault();
-          navigateToHistoryIndex(state.navIndex + 1);
+          let nextIdx = currIdx;
+          if (e.key === 'ArrowDown') {
+            nextIdx = currIdx < 0 ? 0 : Math.min(state.orderedCommits.length - 1, currIdx + 1);
+          } else if (e.key === 'ArrowUp') {
+            nextIdx = currIdx < 0 ? 0 : Math.max(0, currIdx - 1);
+          } else if (e.key === 'Home') {
+            nextIdx = 0;
+          } else if (e.key === 'End') {
+            nextIdx = state.orderedCommits.length - 1;
+          }
+
+          const nextCommit = state.orderedCommits[nextIdx];
+          if (!nextCommit) return;
+
+          if (e.shiftKey && (state.lastAnchorSha || currentSha)) {
+            const anchorSha = state.lastAnchorSha || currentSha;
+            const anchorIdx = state.orderedCommits.findIndex((c) => c.sha === anchorSha);
+            const start = Math.min(anchorIdx === -1 ? nextIdx : anchorIdx, nextIdx);
+            const end = Math.max(anchorIdx === -1 ? nextIdx : anchorIdx, nextIdx);
+            const rangeShas = state.orderedCommits.slice(start, end + 1).map((c) => c.sha);
+            applySelection(rangeShas, nextCommit.sha, {
+              pushHistory: false,
+              scrollIntoView: true,
+              scrollBlock: 'nearest',
+              flash: false
+            });
+          } else {
+            state.lastAnchorSha = nextCommit.sha;
+            applySelection([nextCommit.sha], nextCommit.sha, {
+              pushHistory: true,
+              scrollIntoView: true,
+              scrollBlock: 'nearest',
+              flash: false
+            });
+          }
+
+          const nextRow = ui.overlay.querySelector(
+            `.mgg-commit-row[data-sha="${nextCommit.sha}"]`
+          );
+          nextRow?.focus({ preventScroll: true });
+          return;
+        }
+
+        if (e.key === 'Enter' && currentSha) {
+          const c = state.commitMap.get(currentSha);
+          if (c) {
+            e.preventDefault();
+            MGG.explorer.openForCommit(c);
+          }
+          return;
+        }
+
+        if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && currentSha) {
+          const c = state.commitMap.get(currentSha);
+          const rowEl = ui.overlay.querySelector(`.mgg-commit-row[data-sha="${currentSha}"]`);
+          if (c && rowEl) {
+            e.preventDefault();
+            const rect = rowEl.getBoundingClientRect();
+            openCommitContextMenu(
+              {
+                preventDefault() {},
+                stopPropagation() {},
+                clientX: rect.left + 90,
+                clientY: rect.bottom
+              },
+              c
+            );
+          }
         }
       }
     });
 
-    // Switcher y Gestor de Repositorios
+    // Switcher rápido de Repositorios en el header
     ui.overlay.querySelector('#mgg-repo-select').addEventListener('change', (e) => {
       const parsed = MGG.parseRepoInput(e.target.value);
       if (
@@ -760,37 +1103,59 @@
       }
     });
 
+    // Menús contextuales y popups de la barra superior
+    ui.overlay.querySelector('#mgg-menu-view-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openViewHeaderMenu(e.currentTarget);
+    });
+
+    ui.overlay.querySelector('#mgg-menu-data-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openDataHeaderMenu(e.currentTarget);
+    });
+
+    ui.overlay.querySelector('#mgg-create-pr-header-btn').addEventListener('click', () => {
+      const activeCommit = state.activeSha ? state.commitMap.get(state.activeSha) : null;
+      const suggestedHead =
+        activeCommit?.headBranches?.[0] ||
+        (activeCommit && Array.from(activeCommit.branches || [])[0]) ||
+        '';
+      MGG.dialogs.openCreatePrDialog({ head: suggestedHead });
+    });
+
+    ui.overlay.querySelector('#mgg-create-pr-header-btn').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openPrQuickMenu(e.currentTarget);
+    });
+
     ui.overlay.querySelector('#mgg-repos-toggle').addEventListener('click', () => {
-      const repoDrawer = ui.overlay.querySelector('#mgg-repo-drawer');
-      const tokenDrawer = ui.overlay.querySelector('#mgg-token-drawer');
-      const willOpen = !repoDrawer.classList.contains('mgg-open');
-      if (willOpen) tokenDrawer.classList.remove('mgg-open');
-      repoDrawer.classList.toggle('mgg-open', willOpen);
-      if (willOpen) MGG.panels.renderRepoManagerList();
+      MGG.dialogs.openReposDialog();
     });
 
-    ui.overlay.querySelector('#mgg-add-repo-btn').addEventListener('click', MGG.panels.addRepoFromForm);
-    ui.overlay.querySelector('#mgg-add-repo-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') MGG.panels.addRepoFromForm();
-    });
-    ui.overlay.querySelector('#mgg-add-repo-group').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') MGG.panels.addRepoFromForm();
+    ui.overlay.querySelector('#mgg-repos-toggle').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openReposQuickMenu(e.currentTarget);
     });
 
-    ui.overlay.querySelector('#mgg-repo-search').addEventListener('input', (e) => {
-      state.repoSearch = e.target.value;
-      MGG.panels.renderRepoManagerList();
+    ui.overlay.querySelector('#mgg-tokens-toggle').addEventListener('click', () => {
+      MGG.dialogs.openTokensDialog();
     });
 
-    ui.overlay.querySelector('#mgg-repo-group-filter').addEventListener('change', (e) => {
-      state.repoGroupFilter = e.target.value;
-      MGG.panels.renderRepoManagerList();
+    ui.overlay.querySelector('#mgg-tokens-toggle').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openTokensQuickMenu(e.currentTarget);
     });
 
-    ui.overlay.querySelector('#mgg-repo-sort').addEventListener('change', (e) => {
-      state.repoSort = e.target.value;
-      MGG.panels.renderRepoManagerList();
+    ui.overlay.querySelector('#mgg-refresh-btn').addEventListener('click', () => {
+      state.explorer.commitDiffCache.clear();
+      state.explorer.fileHistoryCache.clear();
+      loadRepoData();
     });
+
+    ui.overlay.querySelector('#mgg-close-btn').addEventListener('click', closeModal);
 
     // Navegación
     ui.overlay.querySelector('#mgg-nav-home').addEventListener('click', navigateHome);
@@ -802,48 +1167,7 @@
     });
     ui.overlay.querySelector('#mgg-nav-clear').addEventListener('click', clearNavigationAndSelection);
 
-    ui.overlay.querySelector('#mgg-close-btn').addEventListener('click', closeModal);
-
-    ui.overlay.querySelector('#mgg-create-pr-header-btn').addEventListener('click', () => {
-      const activeCommit = state.activeSha ? state.commitMap.get(state.activeSha) : null;
-      const suggestedHead =
-        activeCommit?.headBranches?.[0] ||
-        (activeCommit && Array.from(activeCommit.branches || [])[0]) ||
-        '';
-      MGG.dialogs.openCreatePrDialog({ head: suggestedHead });
-    });
-
-    ui.overlay.querySelector('#mgg-short-headers-chk').addEventListener('change', (e) => {
-      state.shortHeaders = e.target.checked;
-      MGG.saveCurrentRepoConfig();
-      MGG.graph.renderGraph();
-    });
-
-    ui.overlay.querySelector('#mgg-show-tags-chk').addEventListener('change', (e) => {
-      state.showTags = e.target.checked;
-      MGG.saveCurrentRepoConfig();
-      MGG.graph.renderGraph();
-    });
-
-    ui.overlay.querySelector('#mgg-arrows-select').addEventListener('change', (e) => {
-      state.arrowMode = e.target.value;
-      MGG.saveCurrentRepoConfig();
-      MGG.graph.renderGraph();
-    });
-
-    ui.overlay.querySelector('#mgg-layout-select').addEventListener('change', (e) => {
-      state.graphLayout = e.target.value;
-      MGG.saveCurrentRepoConfig();
-      MGG.graph.renderGraph();
-    });
-
-    ui.overlay.querySelector('#mgg-mode-select').addEventListener('change', (e) => {
-      state.connectionMode = e.target.value;
-      MGG.saveCurrentRepoConfig(true);
-      updateRateDisplay();
-      loadRepoData();
-    });
-
+    // Sidebar de Ramas y Tags
     ui.overlay.querySelector('#mgg-branch-sort').addEventListener('change', (e) => {
       state.branchSort = e.target.value;
       MGG.saveCurrentRepoConfig();
@@ -851,48 +1175,6 @@
       if (state.branchSort.startsWith('date_')) {
         MGG.github.hydrateMissingBranchDatesIfNeeded();
       }
-    });
-
-    ui.overlay.querySelector('#mgg-tokens-toggle').addEventListener('click', () => {
-      const tokenDrawer = ui.overlay.querySelector('#mgg-token-drawer');
-      const repoDrawer = ui.overlay.querySelector('#mgg-repo-drawer');
-      const willOpen = !tokenDrawer.classList.contains('mgg-open');
-      if (willOpen) repoDrawer.classList.remove('mgg-open');
-      tokenDrawer.classList.toggle('mgg-open', willOpen);
-      if (willOpen) MGG.panels.renderTokenList();
-    });
-
-    ui.overlay.querySelector('#mgg-auto-rotate-chk').addEventListener('change', (e) => {
-      state.autoRotate = e.target.checked;
-      MGG.saveGlobalTokens();
-    });
-
-    ui.overlay
-      .querySelector('#mgg-check-limits-btn')
-      .addEventListener('click', MGG.github.checkAllTokensRateLimit);
-    ui.overlay.querySelector('#mgg-add-token-btn').addEventListener('click', MGG.panels.addNewToken);
-    ui.overlay.querySelector('#mgg-new-token-value').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') MGG.panels.addNewToken();
-    });
-
-    ui.overlay.querySelector('#mgg-refresh-btn').addEventListener('click', () => {
-      state.explorer.commitDiffCache.clear();
-      state.explorer.fileHistoryCache.clear();
-      loadRepoData();
-    });
-
-    ui.overlay.querySelector('#mgg-limit-select').addEventListener('change', (e) => {
-      state.commitsPerBranch = Number(e.target.value) || 100;
-      MGG.saveCurrentRepoConfig();
-      loadSelectedBranchesCommits();
-    });
-
-    ui.overlay.querySelector('#mgg-load-more-btn').addEventListener('click', () => {
-      if (state.isLoading) return;
-      state.commitsPerBranch = Math.min(2000, state.commitsPerBranch + 50);
-      syncLimitSelectUI();
-      MGG.saveCurrentRepoConfig();
-      loadSelectedBranchesCommits();
     });
 
     ui.overlay.querySelector('#mgg-branch-search').addEventListener('input', (e) => {
@@ -963,7 +1245,7 @@
 
     MGG.dialogs.closeContextMenu();
     MGG.explorer.close();
-    MGG.dialogs.closeDialog();
+    MGG.dialogs.closeDialog({ force: true });
 
     state.repo = {
       owner: targetRepoObj.owner,
@@ -979,6 +1261,9 @@
     state.orderedCommits = [];
     state.commitMap.clear();
     state.branchHeadMap.clear();
+    state.revertTargetBySha.clear();
+    state.revertedByMap.clear();
+    state.recentRevertedShas.clear();
     state.graphDepthWarning = '';
     MGG.resetNavigationAndSelection();
     MGG.panels.clearDetailState();
@@ -1024,9 +1309,12 @@
   }
 
   function closeModal() {
+    if (MGG.dialogs.isDialogOpen() && !MGG.dialogs.requestCloseDialog()) {
+      return;
+    }
     MGG.saveCurrentRepoConfig(true);
     MGG.dialogs.closeContextMenu();
-    MGG.dialogs.closeDialog();
+    MGG.dialogs.closeDialog({ force: true });
     MGG.explorer.close();
     ui.overlay?.classList.remove('mgg-open');
   }

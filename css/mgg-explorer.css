@@ -836,3 +836,100 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* ===== Popups Grandes (Repos / PATs) y Confirmación de Cierre ===== */
+.mgg-dialog-box.mgg-dialog-lg {
+  width: min(860px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mgg-popup-scroll-list {
+  flex: 1;
+  min-height: 180px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.mgg-unsaved-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: rgba(255, 202, 40, 0.15);
+  border: 1px solid var(--mgg-amber);
+  border-radius: 4px;
+  color: #fff3b0;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mgg-unsaved-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mgg-unsaved-confirm.mgg-shake {
+  animation: mggUnsavedShake 0.28s ease;
+}
+
+@keyframes mggUnsavedShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* ===== Mejoras del Menú Contextual (Grupos, Checks, Teclado) ===== */
+.mgg-ctx-group-label {
+  padding: 5px 11px 2px 11px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mgg-text-muted);
+  opacity: 0.9;
+}
+
+.mgg-ctx-icon {
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.mgg-ctx-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgg-ctx-check {
+  width: 14px;
+  text-align: right;
+  color: var(--mgg-green);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mgg-ctx-item.mgg-ctx-checked {
+  background: rgba(0, 255, 65, 0.09);
+  color: #e2ffe9;
+}
+
+.mgg-ctx-item:focus-visible {
+  outline: 1px solid var(--mgg-cyan);
+  outline-offset: -1px;
+  background: rgba(0, 240, 255, 0.15);
+}
+
+.mgg-exp-file-item:focus-visible {
+  outline: 1.5px solid var(--mgg-cyan);
+  outline-offset: -1px;
+}

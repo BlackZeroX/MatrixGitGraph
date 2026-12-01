@@ -1117,10 +1117,24 @@
     const graphScroll = ui.overlay?.querySelector('#mgg-graph-scroll');
     if (!graphScroll) return;
 
+    const revertTargets = new Set();
+    const revertSources = new Set();
+
+    const inspectShas = state.activeSha ? [state.activeSha] : Array.from(state.selectedShas);
+    for (const s of inspectShas) {
+      const rel = MGG.getRevertRelationForSha(s);
+      if (rel.reverts?.targetSha) revertTargets.add(rel.reverts.targetSha);
+      for (const revSha of rel.revertedBy) revertSources.add(revSha);
+    }
+
     graphScroll.querySelectorAll('.mgg-commit-row').forEach((row) => {
       const sha = row.getAttribute('data-sha');
+      const isSelected = state.selectedShas.has(sha);
       row.classList.toggle('mgg-row-active', sha === state.activeSha);
-      row.classList.toggle('mgg-row-multi', state.selectedShas.has(sha));
+      row.classList.toggle('mgg-row-multi', isSelected);
+      row.classList.toggle('mgg-row-revert-target', revertTargets.has(sha));
+      row.classList.toggle('mgg-row-revert-source', revertSources.has(sha));
+      row.setAttribute('aria-selected', isSelected ? 'true' : 'false');
     });
   }
 
@@ -1133,6 +1147,8 @@
 
     const selected = MGG.getOrderedSelectedBranches();
     const commits = state.orderedCommits;
+
+    MGG.rebuildRevertRelations();
 
     if (selected.length === 0 || commits.length === 0) {
       graphScroll.innerHTML =
@@ -1621,6 +1637,35 @@
         const mergeBadge =
           commit.parents.length > 1 ? '<span class="mgg-merge-tag">MERGE</span>' : '';
 
+        const revRel = MGG.getRevertRelationForSha(commit.sha);
+        const revertBadge = revRel.reverts
+          ? `<span class="mgg-revert-tag" data-jump-sha="${MGG.escapeHtml(
+              revRel.reverts.targetSha || ''
+            )}" data-raw-sha="${MGG.escapeHtml(
+              revRel.reverts.rawSha || ''
+            )}" data-pr-num="${revRel.reverts.prNum || ''}" title="${
+              revRel.reverts.targetSha
+                ? `Revierte ${revRel.reverts.targetSha.slice(0, 7)} (clic para ir al commit original)`
+                : revRel.reverts.rawSha
+                  ? `Revierte ${revRel.reverts.rawSha.slice(0, 7)} (fuera del rango cargado — clic para explorar)`
+                  : 'Commit de Revert'
+            }">↺ REVERT</span>`
+          : '';
+
+        const revertedBadge =
+          revRel.revertedBy.length > 0
+            ? `<span class="mgg-reverted-tag" data-jump-sha="${MGG.escapeHtml(
+                revRel.revertedBy[0]
+              )}" title="Revertido por ${revRel.revertedBy[0].slice(
+                0,
+                7
+              )} (clic para ir al commit de revert)">⚠ REVERTIDO</span>`
+            : revRel.recentRevert
+              ? `<span class="mgg-reverted-tag" data-revert-url="${MGG.escapeHtml(
+                  revRel.recentRevert.url || ''
+                )}" title="PR de Revert iniciado en esta sesión (clic para abrir en GitHub)">↺ REVERT PR</span>`
+              : '';
+
         const metaCellsHtml = state.metaColumnOrder
           .map((metaKey) => {
             const style = getMetaCellStyle(metaKey);
@@ -1630,9 +1675,11 @@
                   ${branchPills}
                   ${tagPills}
                   ${mergeBadge}
+                  ${revertBadge}
+                  ${revertedBadge}
                   <span class="mgg-msg-text" title="${MGG.escapeHtml(
                     commit.subject
-                  )} (Clic: ver archivos | Ctrl+Clic / Shift+Clic: selección múltiple | Doble clic: Explorador)">${MGG.escapeHtml(
+                  )} (Clic: ver archivos | ↑/↓: navegar | Shift+↑/↓ o Ctrl+Clic: selección múltiple | Doble clic / Enter: Explorador)">${MGG.escapeHtml(
                 commit.subject
               )}</span>
                 </div>
@@ -1656,9 +1703,14 @@
 
         const isActiveRow = state.activeSha === commit.sha ? 'mgg-row-active' : '';
         const isMultiRow = state.selectedShas.has(commit.sha) ? 'mgg-row-multi' : '';
+        const isRevertCls = revRel.reverts ? 'mgg-is-revert-commit' : '';
+        const isRevertedCls =
+          revRel.revertedBy.length > 0 || revRel.recentRevert ? 'mgg-is-reverted-commit' : '';
 
         return `
-          <div class="mgg-commit-row ${isActiveRow} ${isMultiRow}" data-mgg-ctx="1" data-sha="${MGG.escapeHtml(
+          <div class="mgg-commit-row ${isActiveRow} ${isMultiRow} ${isRevertCls} ${isRevertedCls}" tabindex="0" role="row" aria-selected="${
+          state.selectedShas.has(commit.sha) ? 'true' : 'false'
+        }" data-mgg-ctx="1" data-sha="${MGG.escapeHtml(
           commit.sha
         )}" style="height:${ROW_HEIGHT}px;">
             <div class="mgg-graph-spacer" style="width:${graphWidth}px;"></div>
@@ -1721,28 +1773,80 @@
     }
 
     let highlightedEdges = [];
+    let hoveredRevertRows = [];
+
+    const rowByShaMap = new Map();
+    graphScroll.querySelectorAll('.mgg-commit-row').forEach((row) => {
+      rowByShaMap.set(row.getAttribute('data-sha'), row);
+    });
 
     graphScroll.querySelectorAll('.mgg-commit-row').forEach((row) => {
       const sha = row.getAttribute('data-sha');
 
       row.addEventListener('mouseenter', () => {
-        if (!svgEl) return;
-        highlightedEdges.forEach((el) => el.classList.remove('mgg-edge-hot'));
-        highlightedEdges = edgeIndex.get(sha) || [];
-        if (highlightedEdges.length > 0) {
-          svgEl.classList.add('mgg-hovering');
-          highlightedEdges.forEach((el) => el.classList.add('mgg-edge-hot'));
+        if (svgEl) {
+          highlightedEdges.forEach((el) => el.classList.remove('mgg-edge-hot'));
+          highlightedEdges = edgeIndex.get(sha) || [];
+          if (highlightedEdges.length > 0) {
+            svgEl.classList.add('mgg-hovering');
+            highlightedEdges.forEach((el) => el.classList.add('mgg-edge-hot'));
+          }
+        }
+
+        hoveredRevertRows.forEach((el) => el.classList.remove('mgg-row-revert-hover'));
+        hoveredRevertRows = [];
+        const rel = MGG.getRevertRelationForSha(sha);
+        if (rel.reverts?.targetSha && rowByShaMap.has(rel.reverts.targetSha)) {
+          const targetRow = rowByShaMap.get(rel.reverts.targetSha);
+          targetRow.classList.add('mgg-row-revert-hover');
+          hoveredRevertRows.push(targetRow);
+        }
+        for (const revSha of rel.revertedBy) {
+          if (rowByShaMap.has(revSha)) {
+            const revRow = rowByShaMap.get(revSha);
+            revRow.classList.add('mgg-row-revert-hover');
+            hoveredRevertRows.push(revRow);
+          }
         }
       });
 
       row.addEventListener('mouseleave', () => {
-        if (!svgEl) return;
-        svgEl.classList.remove('mgg-hovering');
-        highlightedEdges.forEach((el) => el.classList.remove('mgg-edge-hot'));
-        highlightedEdges = [];
+        if (svgEl) {
+          svgEl.classList.remove('mgg-hovering');
+          highlightedEdges.forEach((el) => el.classList.remove('mgg-edge-hot'));
+          highlightedEdges = [];
+        }
+        hoveredRevertRows.forEach((el) => el.classList.remove('mgg-row-revert-hover'));
+        hoveredRevertRows = [];
       });
 
       row.addEventListener('click', (e) => {
+        const jumpEl = e.target.closest('[data-jump-sha], [data-revert-url]');
+        if (jumpEl) {
+          e.stopPropagation();
+          const tSha = jumpEl.getAttribute('data-jump-sha');
+          const rawSha = jumpEl.getAttribute('data-raw-sha');
+          const pNum = Number(jumpEl.getAttribute('data-pr-num'));
+          const revUrl = jumpEl.getAttribute('data-revert-url');
+          if (tSha && callbacks.selectAndScrollToSha(tSha)) return;
+          if (rawSha) {
+            MGG.explorer.openForCommit(rawSha);
+            return;
+          }
+          if (revUrl) {
+            window.open(revUrl, '_blank', 'noopener,noreferrer');
+            return;
+          }
+          if (pNum > 0 && state.repo) {
+            window.open(
+              `https://github.com/${state.repo.owner}/${state.repo.repo}/pull/${pNum}`,
+              '_blank',
+              'noopener,noreferrer'
+            );
+            return;
+          }
+        }
+        row.focus({ preventScroll: true });
         callbacks.handleCommitRowClick(e, sha);
       });
 
@@ -1776,6 +1880,8 @@
         }
       });
     });
+
+    syncRowSelectionClasses();
   }
 
   MGG.graph = {
