@@ -1,0 +1,427 @@
+/* =====================================================================
+   MATRIX GIT GRAPH v2.5 — BASE, VARIABLES, MODAL, HEADER Y CONTROLES
+   ===================================================================== */
+
+#mgg-sticky-btn,
+#mgg-overlay,
+#mgg-context-menu {
+  --mgg-font: 'Consolas', 'Fira Code', 'Courier New', monospace;
+  --mgg-bg-base: #040805;
+  --mgg-bg-deep: #020603;
+  --mgg-bg-panel: #030905;
+  --mgg-bg-header: #061208;
+  --mgg-bg-elevated: #051108;
+  --mgg-green: #00ff41;
+  --mgg-green-dim: #00c432;
+  --mgg-green-border: #0d4a1b;
+  --mgg-green-border-soft: #0e4a1c;
+  --mgg-text: #b7ffca;
+  --mgg-text-bright: #d9ffe2;
+  --mgg-text-muted: #55bd6d;
+  --mgg-cyan: #00f0ff;
+  --mgg-cyan-border: #009fb3;
+  --mgg-amber: #ffca28;
+  --mgg-amber-border: #cc8400;
+  --mgg-danger: #ff4d6d;
+  --mgg-danger-border: #9e1b32;
+}
+
+/* ===== Botón Sticky ===== */
+#mgg-sticky-btn {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 99990;
+  background: #030a04;
+  color: var(--mgg-green);
+  border: 1.5px solid var(--mgg-green);
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-family: var(--mgg-font);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  cursor: pointer;
+  box-shadow: 0 0 12px rgba(0, 255, 65, 0.35), inset 0 0 8px rgba(0, 255, 65, 0.15);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+#mgg-sticky-btn.mgg-visible {
+  display: inline-flex;
+}
+
+#mgg-sticky-btn:hover {
+  background: #07220b;
+  transform: translateY(-2px);
+  box-shadow: 0 0 20px rgba(0, 255, 65, 0.65), inset 0 0 12px rgba(0, 255, 65, 0.25);
+}
+
+/* ===== Overlay y Modal al 100% ===== */
+#mgg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(0, 6, 2, 0.88);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mgg-font);
+  color: var(--mgg-text);
+}
+
+#mgg-overlay.mgg-open {
+  display: flex;
+}
+
+#mgg-modal {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background: var(--mgg-bg-base);
+  border: 1px solid var(--mgg-green);
+  border-radius: 0;
+  box-shadow: 0 0 35px rgba(0, 255, 65, 0.28), inset 0 0 20px rgba(0, 255, 65, 0.06);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* Efecto CRT sutil */
+#mgg-modal::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 255, 65, 0.02) 0px,
+    rgba(0, 255, 65, 0.02) 1px,
+    transparent 2px,
+    transparent 4px
+  );
+  z-index: 30;
+}
+
+/* ===== Header y Switcher de Repositorios ===== */
+.mgg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--mgg-bg-header);
+  border-bottom: 1px solid var(--mgg-green-border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.mgg-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mgg-green);
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 0 0 8px rgba(0, 255, 65, 0.5);
+  flex-wrap: wrap;
+}
+
+.mgg-author-sign {
+  font-size: 10.5px;
+  color: var(--mgg-text-muted);
+  font-weight: 400;
+  text-shadow: none;
+}
+
+.mgg-repo-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #030e06;
+  border: 1px solid #0f5c22;
+  border-radius: 4px;
+  padding: 2px 4px;
+  max-width: 340px;
+}
+
+.mgg-repo-select {
+  background: transparent;
+  color: var(--mgg-cyan);
+  border: none;
+  outline: none;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  max-width: 240px;
+  cursor: pointer;
+  padding: 1px 4px;
+}
+
+.mgg-repo-select option {
+  background: #030b05;
+  color: #c8ffd6;
+}
+
+.mgg-repo-quick-del {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #ff6b86;
+  border-radius: 3px;
+  padding: 0 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 18px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.mgg-repo-quick-del:hover:not(:disabled) {
+  background: rgba(255, 77, 109, 0.2);
+  border-color: var(--mgg-danger);
+}
+
+.mgg-repo-quick-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mgg-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ===== Inputs, Selects y Botones Base ===== */
+.mgg-input,
+.mgg-select,
+.mgg-textarea {
+  background: var(--mgg-bg-deep);
+  color: var(--mgg-green);
+  border: 1px solid #0f5c22;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.mgg-input:focus,
+.mgg-select:focus,
+.mgg-textarea:focus {
+  border-color: var(--mgg-green);
+  box-shadow: 0 0 6px rgba(0, 255, 65, 0.4);
+}
+
+.mgg-btn {
+  background: #07220c;
+  color: var(--mgg-green);
+  border: 1px solid var(--mgg-green-dim);
+  border-radius: 4px;
+  padding: 4px 9px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mgg-btn:hover {
+  background: #0d3b16;
+  box-shadow: 0 0 8px rgba(0, 255, 65, 0.45);
+}
+
+.mgg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.mgg-btn-sm {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.mgg-btn-close {
+  background: #1a0608;
+  color: var(--mgg-danger);
+  border-color: var(--mgg-danger-border);
+}
+
+.mgg-btn-close:hover {
+  background: #330b12;
+  box-shadow: 0 0 8px rgba(255, 77, 109, 0.5);
+}
+
+.mgg-btn-sso,
+.mgg-btn-tag {
+  background: #241902;
+  color: var(--mgg-amber);
+  border-color: var(--mgg-amber-border);
+}
+
+.mgg-btn-sso:hover,
+.mgg-btn-tag:hover {
+  background: #3d2a04;
+  box-shadow: 0 0 8px rgba(255, 202, 40, 0.45);
+}
+
+.mgg-btn-cyan {
+  background: #041d24;
+  color: var(--mgg-cyan);
+  border-color: var(--mgg-cyan-border);
+}
+
+.mgg-btn-cyan:hover {
+  background: #073340;
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.45);
+}
+
+.mgg-btn-active-pill {
+  background: var(--mgg-green);
+  color: #020804;
+  border-color: var(--mgg-green);
+  cursor: default;
+}
+
+.mgg-tab-btn {
+  background: #041207;
+  color: #6bc981;
+  border: 1px solid var(--mgg-green-border-soft);
+  border-radius: 4px;
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mgg-tab-btn:hover {
+  border-color: var(--mgg-green);
+  color: var(--mgg-green);
+}
+
+.mgg-tab-btn.mgg-tab-active {
+  background: #0a3314;
+  border-color: var(--mgg-green);
+  color: var(--mgg-green);
+  box-shadow: 0 0 8px rgba(0, 255, 65, 0.3);
+}
+
+.mgg-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #9bf5b0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mgg-toggle-label input[type='checkbox'] {
+  accent-color: var(--mgg-green);
+  cursor: pointer;
+  margin: 0;
+}
+
+/* ===== Contenedor Principal y Primitivas Compartidas ===== */
+.mgg-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.mgg-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.mgg-stat-add { color: var(--mgg-green); }
+.mgg-stat-del { color: var(--mgg-danger); }
+.mgg-stat-files { color: var(--mgg-cyan); }
+
+/* ===== Estados Vacíos / Error ===== */
+.mgg-empty-state {
+  padding: 36px 22px;
+  text-align: center;
+  color: #46c465;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.mgg-error-box {
+  margin: 18px;
+  padding: 13px;
+  border: 1px solid var(--mgg-danger);
+  background: rgba(51, 8, 16, 0.65);
+  color: #ffb3c1;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.mgg-error-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ===== Scrollbars Matrix y Bloqueo de Selección en Resize ===== */
+#mgg-modal ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+#mgg-modal ::-webkit-scrollbar-track {
+  background: #030704;
+}
+
+#mgg-modal ::-webkit-scrollbar-thumb {
+  background: #0e4f1e;
+  border-radius: 4px;
+}
+
+#mgg-modal ::-webkit-scrollbar-thumb:hover {
+  background: var(--mgg-green);
+}
+
+body.mgg-no-select {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
+body.mgg-no-select-row {
+  user-select: none !important;
+  cursor: row-resize !important;
+}
+
+/* ===== Menú superior activo y foco accesible por teclado ===== */
+.mgg-btn.mgg-menu-active {
+  border-color: var(--mgg-cyan);
+  color: var(--mgg-cyan);
+  background: #06252e;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.38);
+}
+
+#mgg-modal :focus-visible,
+#mgg-context-menu :focus-visible {
+  outline: 1.5px solid var(--mgg-cyan);
+  outline-offset: 1px;
+}
